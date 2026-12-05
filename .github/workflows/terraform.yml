@@ -7,10 +7,15 @@
 # pick the environment, the action and the components.
 #
 # Repository variables (Settings > Secrets and variables > Actions > Variables):
-#   AZURE_TENANT_ID   set by scripts/bootstrap/github-oidc.sh; plans are skipped until it exists
 #   TF_ENVIRONMENTS   JSON list of environments to plan on PRs, default ["dev"]
 #   TF_RUNNERS        optional JSON map environment -> runner label for environments
 #                     that need a runner inside the network, e.g. {"prod":"infra-prod"}
+# Azure sign-in values (OIDC, no client secret). Each is read from a variable
+# first, then from a secret, at environment or repository level:
+#   client id        AZURE_CLIENT_ID
+#   tenant id        AZURE_TENANT_ID, or the secret TENANT_ID
+#   subscription id  AZURE_SUBSCRIPTION_ID, or the secret SUB_ID
+# Plans are skipped until all three exist.
 name: terraform
 
 on:
@@ -48,10 +53,25 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    outputs:
+      azure: ${{ steps.azure.outputs.configured }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Is the Azure sign-in configured?
+        id: azure
+        env:
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
+        run: |
+          if [[ -n "${CLIENT_ID}" && -n "${TENANT_ID}" && -n "${SUBSCRIPTION_ID}" ]]; then
+            echo "configured=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "configured=false" >>"${GITHUB_OUTPUT}"
+            echo "::notice::Azure sign-in values are not set; cloud plans are skipped."
+          fi
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
@@ -97,7 +117,7 @@ jobs:
   plan:
     needs: static
     # Simulation mode: skip cloud plans until Azure OIDC is configured
-    if: github.event_name == 'pull_request' && vars.AZURE_TENANT_ID != ''
+    if: github.event_name == 'pull_request' && needs.static.outputs.azure == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -114,9 +134,9 @@ jobs:
       pull-requests: write
     env:
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
       ENV: ${{ matrix.env }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

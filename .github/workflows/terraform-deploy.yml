@@ -18,9 +18,16 @@
 #
 # Identities: the plan job runs in the GitHub environment "<env>-plan"
 # (read-only identity), the apply job in "<env>" (deploy identity; add required
-# reviewers there to gate applies). Both are created by
-# scripts/bootstrap/github-oidc.sh, which also sets AZURE_CLIENT_ID,
-# AZURE_SUBSCRIPTION_ID and AZURE_TENANT_ID.
+# reviewers there to gate applies). scripts/bootstrap/github-oidc.sh creates
+# both, one identity each. With a single identity for everything, its federated
+# credentials must cover the subjects repo:<owner>/<repo>:environment:<env>-plan
+# and repo:<owner>/<repo>:environment:<env>.
+#
+# Azure sign-in values (OIDC, no client secret). Each is read from a variable
+# first, then from a secret, at environment or repository level:
+#   client id        AZURE_CLIENT_ID
+#   tenant id        AZURE_TENANT_ID, or the secret TENANT_ID
+#   subscription id  AZURE_SUBSCRIPTION_ID, or the secret SUB_ID
 name: terraform-deploy
 
 run-name: "${{ inputs.action }} ${{ inputs.environment }}: ${{ inputs.components }}"
@@ -72,9 +79,9 @@ jobs:
       id-token: write
     env:
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
       ENV: ${{ inputs.environment }}
       ACTION: ${{ inputs.action }}
       COMPONENTS: ${{ inputs.components }}
@@ -90,7 +97,7 @@ jobs:
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [[ -n "${ARM_CLIENT_ID}" && -n "${ARM_TENANT_ID}" && -n "${ARM_SUBSCRIPTION_ID}" ]] ||
-            fail "AZURE_CLIENT_ID, AZURE_TENANT_ID or AZURE_SUBSCRIPTION_ID is not set for the GitHub environment ${ENV}-plan. Run scripts/bootstrap/github-oidc.sh --env ${ENV} --configure-github."
+            fail "The Azure client id, tenant id or subscription id is not set (variables or secrets, see the header of this file)."
           if [[ "${ACTION}" == "destroy" && "${CONFIRM}" != "${ENV}" ]]; then
             fail "Destroy needs the confirm field to equal the environment name (${ENV})."
           fi
@@ -162,6 +169,7 @@ jobs:
     with:
       env: ${{ inputs.environment }}
       runner: ${{ fromJSON(vars.TF_RUNNERS || '{}')[inputs.environment] || 'ubuntu-24.04' }}
+    secrets: inherit
     permissions:
       contents: read
       id-token: write
