@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hands a freshly created AKS cluster over to GitOps. After this script the
 # cluster is managed exclusively from Git:
-#   1. Entra ID kubeconfig (no local admin account exists)
+#   1. kubeconfig for the cluster (client certificate when the cluster uses
+#      local accounts, Entra ID sign-in through kubelogin otherwise)
 #   2. install Argo CD with our values (the only Helm install done by hand)
 #   3. apply the root app-of-apps for this environment
 #   4. wait until every Application is Synced + Healthy
@@ -12,7 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
-require_cmd az kubectl kubelogin helm jq
+require_cmd az kubectl helm jq
 
 ENV_NAME="" RG="" CLUSTER=""
 ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.0}"
@@ -29,9 +30,14 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "${ENV_NAME}" =~ ^(dev|staging|prod)$ && -n "${RG}" && -n "${CLUSTER}" ]] || die "usage: --env dev|staging|prod --resource-group RG --cluster NAME"
 
-log_info "fetching Entra ID kubeconfig for ${CLUSTER}"
+log_info "fetching kubeconfig for ${CLUSTER}"
 az aks get-credentials --resource-group "${RG}" --name "${CLUSTER}" --overwrite-existing
-kubelogin convert-kubeconfig -l azurecli        # non-interactive: reuse the az login session
+# Entra-enabled clusters hand out a kubeconfig that signs in through kubelogin;
+# clusters with local accounts hand out a client certificate and need nothing more.
+if kubectl config view --minify -o jsonpath='{.users[0].user.exec.command}' | grep -q kubelogin; then
+  require_cmd kubelogin
+  kubelogin convert-kubeconfig -l azurecli      # non-interactive: reuse the az login session
+fi
 
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 

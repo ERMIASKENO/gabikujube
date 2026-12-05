@@ -1,108 +1,172 @@
+# Root module of one environment. Every building block sits behind a switch in
+# var.components, so an environment is composed rather than copied:
+#
+#   foundation   resource group                      (always)
+#   monitoring   Log Analytics workspace
+#   network      virtual network, subnets, NAT gateway, private DNS
+#   acr          container registry
+#   aks          cluster, node pools, Container insights, Istio add-on
+#   keyvault     Key Vault
+#   data         PostgreSQL, Azure Managed Redis, Service Bus
+#   identities   workload identities for the services
+#   jumpbox      ops VM + Bastion
+#   edge         Front Door + WAF (second phase)
+#   alerts       action group and metric alerts
+#   budget       cost budget of the resource group
+#
+# Adding a resource later: create a module (or a resource here), give it a
+# switch in var.components, wire its inputs from local.* and add its address to
+# scripts/ci/tf-targets.sh so the deploy workflow can select it. See
+# infra/terraform/README.md.
 data "azurerm_client_config" "current" {}
 
-locals {
-  name = "shopsphere-${var.env}"
-  # Key Vault / ACR names are global and length-limited
-  compact = replace(local.name, "-", "")
-  tags = {
-    app         = "shopsphere"
-    env         = var.env
-    owner       = "platform-team"
-    managed_by  = "terraform"
-    repo        = "ERMIASKENO/gabikujube"
-    cost_center = var.cost_center
-  }
-}
-
+# ----------------------------------------------------------------- foundation
 resource "azurerm_resource_group" "this" {
   name     = "rg-${local.name}"
   location = var.location
   tags     = local.tags
 }
 
+# ----------------------------------------------------------------- monitoring
+# Skipped when var.monitoring.existing_log_analytics_workspace_id points at a
+# workspace that already exists.
 resource "azurerm_log_analytics_workspace" "this" {
+  count = local.create_workspace ? 1 : 0
+
   name                = "log-${local.name}"
   location            = var.location
   resource_group_name = azurerm_resource_group.this.name
   sku                 = "PerGB2018"
-  retention_in_days   = var.env == "prod" ? 90 : 30
-  daily_quota_gb      = var.env == "prod" ? -1 : 5 # cap spend outside prod
+  retention_in_days   = var.monitoring.retention_in_days
+  daily_quota_gb      = var.monitoring.daily_quota_gb
   tags                = local.tags
 }
 
+# -------------------------------------------------------------------- network
 module "network" {
-  source              = "../../modules/network"
+  count  = local.enabled.network ? 1 : 0
+  source = "../../modules/network"
+
   name                = local.name
   location            = var.location
   resource_group_name = azurerm_resource_group.this.name
   address_space       = var.address_space
+  zones               = var.zones
   tags                = local.tags
 }
 
-module "aks" {
-  source                     = "../../modules/aks"
-  name                       = local.name
-  location                   = var.location
-  resource_group_name        = azurerm_resource_group.this.name
-  tenant_id                  = data.azurerm_client_config.current.tenant_id
-  vnet_id                    = module.network.vnet_id
-  node_subnet_id             = module.network.subnet_ids.aks_nodes
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
-  kubernetes_version         = var.kubernetes_version
-  admin_group_object_ids     = var.admin_group_object_ids
-  sku_tier                   = var.aks.sku_tier
-  private_cluster_enabled    = var.aks.private_cluster_enabled
-  api_authorized_ip_ranges   = var.aks.api_authorized_ip_ranges
-  system_vm_size             = var.aks.system_vm_size
-  apps_vm_size               = var.aks.apps_vm_size
-  system_min_count           = var.aks.system_min_count
-  system_max_count           = var.aks.system_max_count
-  apps_min_count             = var.aks.apps_min_count
-  apps_max_count             = var.aks.apps_max_count
-  enable_spot_pool           = var.aks.enable_spot_pool
-  tags                       = local.tags
-}
-
+# ------------------------------------------------------------------------ ACR
 module "acr" {
-  source                        = "../../modules/acr"
-  name                          = "acr${local.compact}"
+  count  = local.enabled.acr ? 1 : 0
+  source = "../../modules/acr"
+
+  name                          = "acr${local.global_unique}"
   location                      = var.location
   resource_group_name           = azurerm_resource_group.this.name
-  private_endpoint_subnet_id    = module.network.subnet_ids.pe
-  private_dns_zone_id           = module.network.private_dns_zone_ids["privatelink.azurecr.io"]
-  public_network_access_enabled = var.acr_public_access
-  geo_replication_locations     = var.acr_geo_replications
-  pull_principal_ids            = { aks_kubelet = module.aks.kubelet_object_id }
-  push_principal_ids            = { github_ci = var.ci_principal_id }
+  sku                           = var.acr.sku
+  public_network_access_enabled = var.acr.public_network_access_enabled
+  zone_redundancy_enabled       = var.acr.zone_redundancy_enabled
+  geo_replication_locations     = var.acr.geo_replication_locations
+  untagged_retention_days       = var.acr.untagged_retention_days
+  private_endpoint_enabled      = var.acr.private_endpoint_enabled
+  private_endpoint_subnet_id    = var.acr.private_endpoint_enabled ? module.network[0].subnet_ids.pe : null
+  private_dns_zone_id           = var.acr.private_endpoint_enabled ? module.network[0].private_dns_zone_ids["privatelink.azurecr.io"] : null
+  push_principal_ids            = var.ci_principal_id == "" ? {} : { github_ci = var.ci_principal_id }
   tags                          = local.tags
 }
 
+# ------------------------------------------------------------------------ AKS
+module "aks" {
+  count  = local.enabled.aks ? 1 : 0
+  source = "../../modules/aks"
+
+  name                = local.name
+  location            = var.location
+  resource_group_name = azurerm_resource_group.this.name
+  vnet_id             = module.network[0].vnet_id
+  node_subnet_id      = module.network[0].subnet_ids.aks_nodes
+  zones               = var.zones
+  tenant_id           = data.azurerm_client_config.current.tenant_id
+
+  kubernetes_version        = var.kubernetes_version
+  sku_tier                  = var.aks.sku_tier
+  automatic_upgrade_channel = var.aks.automatic_upgrade_channel
+  node_os_upgrade_channel   = var.aks.node_os_upgrade_channel
+  private_cluster_enabled   = var.aks.private_cluster_enabled
+  api_authorized_ip_ranges  = var.aks.api_authorized_ip_ranges
+  system_node_pool          = var.aks.system_node_pool
+  user_node_pools           = var.aks.user_node_pools
+  network                   = var.aks.network
+  addons                    = var.aks.addons
+  maintenance               = var.aks.maintenance
+  service_mesh              = var.service_mesh
+
+  authentication = {
+    mode                   = var.aks.authentication.mode
+    local_accounts_enabled = var.aks.authentication.local_accounts_enabled
+    admin_group_object_ids = var.admin_group_object_ids
+  }
+
+  log_analytics_workspace_id       = local.log_analytics_workspace_id
+  log_analytics_workspace_location = local.log_analytics_workspace_location
+  diagnostic_log_categories        = local.enabled.monitoring ? var.monitoring.diagnostic_log_categories : []
+
+  container_insights = {
+    enabled                  = local.enabled.monitoring && var.monitoring.container_insights.enabled
+    streams                  = var.monitoring.container_insights.streams
+    data_collection_interval = var.monitoring.container_insights.data_collection_interval
+    namespace_filtering_mode = var.monitoring.container_insights.namespace_filtering_mode
+    namespaces               = var.monitoring.container_insights.namespaces
+    container_log_v2_enabled = var.monitoring.container_insights.container_log_v2_enabled
+  }
+
+  tags = local.tags
+}
+
+# Nodes pull images from the registry with the kubelet identity. Kept outside
+# both modules so that the registry does not depend on the cluster.
+resource "azurerm_role_assignment" "aks_acr_pull" {
+  count = local.enabled.aks && local.enabled.acr ? 1 : 0
+
+  scope                = module.acr[0].id
+  role_definition_name = "AcrPull"
+  principal_id         = module.aks[0].kubelet_object_id
+  principal_type       = "ServicePrincipal"
+}
+
+# ------------------------------------------------------------------ Key Vault
 module "keyvault" {
-  source                        = "../../modules/keyvault"
-  name                          = "kv-${substr(local.compact, 0, 20)}"
+  count  = local.enabled.keyvault ? 1 : 0
+  source = "../../modules/keyvault"
+
+  name                          = "kv-${substr(local.global_unique, 0, 20)}"
   location                      = var.location
   resource_group_name           = azurerm_resource_group.this.name
   tenant_id                     = data.azurerm_client_config.current.tenant_id
-  private_endpoint_subnet_id    = module.network.subnet_ids.pe
-  private_dns_zone_id           = module.network.private_dns_zone_ids["privatelink.vaultcore.azure.net"]
+  private_endpoint_subnet_id    = module.network[0].subnet_ids.pe
+  private_dns_zone_id           = module.network[0].private_dns_zone_ids["privatelink.vaultcore.azure.net"]
   deployer_principal_id         = data.azurerm_client_config.current.object_id
-  public_network_access_enabled = var.env == "dev"
+  public_network_access_enabled = var.keyvault.public_network_access_enabled
+  allowed_ip_ranges             = var.keyvault.allowed_ip_ranges
   tags                          = local.tags
 }
 
+# ----------------------------------------------------------------------- data
 module "data" {
-  source                     = "../../modules/data"
+  count  = local.enabled.data ? 1 : 0
+  source = "../../modules/data"
+
   name                       = local.name
   location                   = var.location
   resource_group_name        = azurerm_resource_group.this.name
   resource_group_id          = azurerm_resource_group.this.id
   tenant_id                  = data.azurerm_client_config.current.tenant_id
-  key_vault_id               = module.keyvault.id
-  postgres_subnet_id         = module.network.subnet_ids.postgres
-  postgres_dns_zone_id       = module.network.postgres_dns_zone_id
-  private_endpoint_subnet_id = module.network.subnet_ids.pe
-  redis_dns_zone_id          = module.network.private_dns_zone_ids["privatelink.redis.azure.net"]
-  servicebus_dns_zone_id     = module.network.private_dns_zone_ids["privatelink.servicebus.windows.net"]
+  key_vault_id               = module.keyvault[0].id
+  postgres_subnet_id         = module.network[0].subnet_ids.postgres
+  postgres_dns_zone_id       = module.network[0].postgres_dns_zone_id
+  private_endpoint_subnet_id = module.network[0].subnet_ids.pe
+  redis_dns_zone_id          = module.network[0].private_dns_zone_ids["privatelink.redis.azure.net"]
+  servicebus_dns_zone_id     = module.network[0].private_dns_zone_ids["privatelink.servicebus.windows.net"]
   secret_version             = var.secret_version
   postgres_sku               = var.data.postgres_sku
   postgres_ha                = var.data.postgres_ha
@@ -111,58 +175,33 @@ module "data" {
   servicebus_premium         = var.data.servicebus_premium
   tags                       = local.tags
 
-  depends_on = [module.keyvault] # deployer RBAC on KV must exist before writing secrets
+  # deployer RBAC on the vault must exist before secrets are written
+  depends_on = [module.keyvault]
 }
 
+# ------------------------------------------------------------------ identities
 module "workload_identity" {
-  source              = "../../modules/workload-identity"
+  count  = local.enabled.workload_identity ? 1 : 0
+  source = "../../modules/workload-identity"
+
   name                = local.name
   location            = var.location
   resource_group_name = azurerm_resource_group.this.name
-  oidc_issuer_url     = module.aks.oidc_issuer_url
+  oidc_issuer_url     = module.aks[0].oidc_issuer_url
+  workloads           = local.workloads
   tags                = local.tags
-
-  workloads = merge(
-    {
-      order = {
-        namespace       = "shop"
-        service_account = "order"
-        roles           = [{ role = "Azure Service Bus Data Sender", scope = module.data.order_events_topic_id }]
-      }
-      notification = {
-        namespace       = "shop"
-        service_account = "notification"
-        roles           = [{ role = "Azure Service Bus Data Receiver", scope = module.data.order_events_topic_id }]
-      }
-      external-secrets = {
-        namespace       = "external-secrets"
-        service_account = "external-secrets"
-        roles           = [{ role = "Key Vault Secrets User", scope = module.keyvault.id }]
-      }
-      # KEDA add-on reads subscription backlog to scale notification 0..N
-      keda = {
-        namespace       = "kube-system"
-        service_account = "keda-operator"
-        roles           = [{ role = "Azure Service Bus Data Owner", scope = module.data.servicebus_id }]
-      }
-    },
-    var.public_dns_zone_id == "" ? {} : {
-      cert-manager = {
-        namespace       = "cert-manager"
-        service_account = "cert-manager"
-        roles           = [{ role = "DNS Zone Contributor", scope = var.public_dns_zone_id }]
-      }
-    },
-  )
 }
 
+# --------------------------------------------------------------------- jumpbox
 module "jumpbox" {
-  source                 = "../../modules/jumpbox"
+  count  = local.enabled.jumpbox ? 1 : 0
+  source = "../../modules/jumpbox"
+
   name                   = local.name
   location               = var.location
   resource_group_name    = azurerm_resource_group.this.name
-  subnet_id              = module.network.subnet_ids.ops
-  vnet_id                = module.network.vnet_id
+  subnet_id              = module.network[0].subnet_ids.ops
+  vnet_id                = module.network[0].vnet_id
   admin_ssh_public_key   = var.ops_ssh_public_key
   admin_group_object_ids = var.admin_group_object_ids
   harden_script          = file("${path.root}/../../../../scripts/linux/harden-server.sh")
@@ -171,20 +210,21 @@ module "jumpbox" {
   tags                   = local.tags
 }
 
-# ---------------------------------------------------------------------------
-# Phase 2 (after Argo CD has deployed istio-ingressgateway and AKS created the
-# Private Link Service): set frontdoor_pls_name in tfvars and re-apply.
+# ------------------------------------------------------------------------ edge
+# Second phase: after the ingress gateway exists and AKS has created its private
+# link service, switch the edge component on, set frontdoor_pls_name and apply.
 # Then approve the private endpoint connection: scripts/ops/approve-frontdoor-pls.sh
-# ---------------------------------------------------------------------------
 data "azurerm_private_link_service" "ingress" {
-  count               = var.frontdoor_pls_name == "" ? 0 : 1
+  count = local.enabled.edge ? 1 : 0
+
   name                = var.frontdoor_pls_name
-  resource_group_name = module.aks.node_resource_group
+  resource_group_name = module.aks[0].node_resource_group
 }
 
 module "edge" {
-  count                   = var.frontdoor_pls_name == "" ? 0 : 1
-  source                  = "../../modules/edge"
+  count  = local.enabled.edge ? 1 : 0
+  source = "../../modules/edge"
+
   name                    = local.name
   location                = var.location
   resource_group_name     = azurerm_resource_group.this.name
@@ -195,8 +235,10 @@ module "edge" {
   tags                    = local.tags
 }
 
-# ------------------------------------------------------------------ alerting
+# ---------------------------------------------------------------------- alerts
 resource "azurerm_monitor_action_group" "platform" {
+  count = local.enabled.alerts ? 1 : 0
+
   name                = "ag-${local.name}"
   resource_group_name = azurerm_resource_group.this.name
   short_name          = "platform"
@@ -213,10 +255,12 @@ resource "azurerm_monitor_action_group" "platform" {
 }
 
 resource "azurerm_monitor_metric_alert" "aks_node_cpu" {
+  count = local.enabled.alerts && local.enabled.aks ? 1 : 0
+
   name                = "alert-aks-node-cpu-${local.name}"
   resource_group_name = azurerm_resource_group.this.name
-  scopes              = [module.aks.id]
-  description         = "Sustained node CPU > 85% - autoscaler may be at max_count."
+  scopes              = [module.aks[0].id]
+  description         = "Sustained node CPU > 85% - add nodes or enable autoscaling for the pool."
   severity            = 2
   frequency           = "PT5M"
   window_size         = "PT15M"
@@ -231,34 +275,40 @@ resource "azurerm_monitor_metric_alert" "aks_node_cpu" {
   }
 
   action {
-    action_group_id = azurerm_monitor_action_group.platform.id
+    action_group_id = azurerm_monitor_action_group.platform[0].id
   }
 }
 
-# FinOps guard-rail: email at 80% / 100% of the monthly budget
+# ---------------------------------------------------------------------- budget
+# FinOps guard-rail: notify at 80% of the monthly budget and when the forecast
+# passes 100%. Subscription owners are always notified, alert_emails in addition.
 resource "azurerm_consumption_budget_resource_group" "this" {
+  count = local.enabled.budget ? 1 : 0
+
   name              = "budget-${local.name}"
   resource_group_id = azurerm_resource_group.this.id
   amount            = var.monthly_budget
   time_grain        = "Monthly"
 
   time_period {
-    start_date = var.budget_start_date
+    start_date = coalesce(var.budget_start_date, formatdate("YYYY-MM-01'T'00:00:00'Z'", plantimestamp()))
   }
 
   notification {
-    enabled        = length(var.alert_emails) > 0
+    enabled        = true
     threshold      = 80
     operator       = "GreaterThan"
     contact_emails = var.alert_emails
+    contact_roles  = ["Owner"]
   }
 
   notification {
-    enabled        = length(var.alert_emails) > 0
+    enabled        = true
     threshold      = 100
     operator       = "GreaterThan"
     threshold_type = "Forecasted"
     contact_emails = var.alert_emails
+    contact_roles  = ["Owner"]
   }
 
   lifecycle {

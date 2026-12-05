@@ -1,6 +1,11 @@
-# Auth comes from the environment in CI:
-#   ARM_USE_OIDC=true ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID
-# i.e. GitHub's OIDC token is exchanged for an Entra token. No client secret.
+# Auth comes from the environment.
+#   CI:     ARM_USE_OIDC=true ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID
+#           (GitHub's OIDC token is exchanged for an Entra token; no client secret)
+#   laptop: az login, then scripts/ops/tf.sh <env> plan
+#
+# The subscription is an input (envs/<env>.tfvars), never hard-coded here:
+# moving an environment to another subscription is a tfvars change plus the
+# bootstrap scripts for that subscription.
 provider "azurerm" {
   subscription_id     = var.subscription_id
   storage_use_azuread = true
@@ -20,6 +25,7 @@ provider "azurerm" {
     "Microsoft.ManagedIdentity",
     "Microsoft.Compute",
     "Microsoft.Consumption",
+    "Microsoft.PolicyInsights",
   ]
 
   features {

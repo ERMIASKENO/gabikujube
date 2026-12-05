@@ -1,20 +1,85 @@
-env                = "dev"
-subscription_id    = "00000000-0000-0000-0000-000000000000" # dev subscription
-location           = "westeurope"
-address_space      = "10.10.0.0/16"
-kubernetes_version = "1.36"
+# dev - the HeiTest subscription.
+# To move this environment to another subscription: change subscription_id here,
+# then run scripts/bootstrap/tf-backend.sh and scripts/bootstrap/github-oidc.sh
+# for the new subscription (see infra/terraform/README.md).
+env             = "dev"
+subscription_id = "056836ea-5432-4f01-8fb0-dac190fd9759"
+address_space   = "10.10.0.0/16"
+
+# Set when a globally unique name (container registry, Key Vault) is already taken.
+unique_suffix = ""
+
+# What this environment consists of. Switch a block on when you need it:
+# keyvault + data + workload_identity are what the shop services need for
+# Redis, PostgreSQL and Service Bus.
+components = {
+  network           = true
+  monitoring        = true
+  acr               = true
+  aks               = true
+  keyvault          = false
+  data              = false
+  workload_identity = false
+  jumpbox           = false
+  edge              = false
+  alerts            = true
+  budget            = true
+}
 
 aks = {
-  sku_tier                 = "Free"
-  private_cluster_enabled  = false # public API + authorized IPs keeps dev cheap and simple
-  api_authorized_ip_ranges = ["203.0.113.0/24"]
-  system_vm_size           = "Standard_D2ds_v5"
-  apps_vm_size             = "Standard_D4ds_v5"
-  system_min_count         = 1
-  system_max_count         = 2
-  apps_min_count           = 1
-  apps_max_count           = 4
-  enable_spot_pool         = true
+  sku_tier                = "Standard"
+  private_cluster_enabled = false
+
+  # Empty = the API server accepts connections from any address.
+  # Restrict it to your office or VPN ranges, e.g. ["203.0.113.0/24"].
+  api_authorized_ip_ranges = []
+
+  # local_kubernetes_rbac | entra_kubernetes_rbac | entra_azure_rbac
+  authentication = {
+    mode = "local_kubernetes_rbac"
+  }
+
+  system_node_pool = {
+    vm_size    = "Standard_D8ds_v5"
+    node_count = 2
+  }
+
+  # The shop chart schedules its pods onto nodes labelled shopsphere.io/pool=apps.
+  # Add a map entry to add a pool; use auto_scaling = { min_count = 2, max_count = 5 }
+  # instead of node_count to let the cluster autoscaler size it.
+  user_node_pools = {
+    user = {
+      vm_size     = "Standard_D2ls_v5"
+      node_count  = 2
+      node_labels = { "shopsphere.io/pool" = "apps" }
+    }
+  }
+}
+
+acr = {
+  sku = "Standard"
+}
+
+# Container insights. Paste the resource ID of an existing Log Analytics
+# workspace to use it; null creates log-shopsphere-dev in this environment.
+# If the existing workspace is in another region, also set
+# existing_log_analytics_workspace_location.
+monitoring = {
+  existing_log_analytics_workspace_id = null
+  retention_in_days                   = 30
+  daily_quota_gb                      = 5
+}
+
+# Budget notifications always go to the subscription owners; add addresses
+# here to include others. The budget only notifies, it never stops resources.
+alert_emails   = []
+monthly_budget = 1000
+
+# ---------------------------------------------------------------------------
+# Used only when the matching component is switched on.
+# ---------------------------------------------------------------------------
+keyvault = {
+  public_network_access_enabled = true
 }
 
 data = {
@@ -25,12 +90,6 @@ data = {
   servicebus_premium = false
 }
 
-admin_group_object_ids = ["11111111-1111-1111-1111-111111111111"]
-ci_principal_id        = "22222222-2222-2222-2222-222222222222"
-acr_public_access      = true # GitHub-hosted runners push to dev ACR
-ops_ssh_public_key     = "ssh-ed25519 AAAAC3Nza...replace-me ops@shopsphere"
-public_host_name       = "dev.shop.example.com"
-ingress_internal_ip    = "10.10.15.250"
-frontdoor_pls_name     = "" # phase 2: "pls-istio-ingress"
-alert_emails           = ["platform-alerts@example.com"]
-monthly_budget         = 400
+ci_principal_id     = ""
+public_host_name    = "dev.shop.example.com"
+ingress_internal_ip = "10.10.15.250"

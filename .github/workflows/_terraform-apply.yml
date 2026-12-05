@@ -1,4 +1,4 @@
-# Applies the exact plan that reviewers saw in the plan job summary.
+# Applies the exact plan that the plan job saved and showed in its summary.
 # If state moved since the plan was made, Terraform rejects the stale plan.
 name: terraform-apply
 
@@ -17,7 +17,7 @@ permissions: {}
 jobs:
   apply:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 120                    # a new cluster with the mesh add-on takes a while
     environment: ${{ inputs.env }}          # required reviewers + wait timer (prod)
     concurrency:
       group: tf-apply-${{ inputs.env }}
@@ -53,6 +53,16 @@ jobs:
         run: |
           terraform init -backend-config="envs/${ENV}.backend.hcl"
           terraform apply -lock-timeout=10m tfplan
+      - name: outputs
+        if: steps.plan.outcome == 'success'
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          {
+            echo "## Outputs: ${ENV}"
+            echo '```'
+            terraform output -no-color
+            echo '```'
+          } >>"${GITHUB_STEP_SUMMARY}"
       - name: nothing to apply
         if: steps.plan.outcome != 'success'
         run: echo "No changes for ${ENV}." >>"${GITHUB_STEP_SUMMARY}"

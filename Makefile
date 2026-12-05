@@ -3,7 +3,9 @@
 SERVICES := $(notdir $(wildcard apps/*))
 ENV ?= dev
 
-.PHONY: help up down test lint validate render tf-plan smoke
+COMPONENTS ?= all
+
+.PHONY: help up down test lint validate render tf-validate tf-plan tf-apply tf-preflight aks-status smoke
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -29,10 +31,20 @@ render:          ## regenerate Argo CD cluster manifests from components.yaml
 validate:        ## helm template + kustomize build + kubeconform everything
 	scripts/ci/validate-k8s.sh
 
-tf-plan:         ## terraform plan for ENV (needs az login)
-	cd infra/terraform/stacks/platform && \
-	terraform init -backend-config=envs/$(ENV).backend.hcl && \
-	terraform plan -var-file=envs/$(ENV).tfvars
+tf-validate:     ## terraform fmt + validate, no Azure access needed
+	bash scripts/ops/tf.sh $(ENV) validate
+
+tf-plan:         ## terraform plan, e.g. make tf-plan ENV=dev COMPONENTS=aks,acr (needs az login)
+	bash scripts/ops/tf.sh $(ENV) plan $(COMPONENTS)
+
+tf-apply:        ## terraform apply for ENV and COMPONENTS (asks before changing anything)
+	bash scripts/ops/tf.sh $(ENV) apply $(COMPONENTS)
+
+tf-preflight:    ## check subscription, region, quota and versions for ENV before deploying
+	bash scripts/ops/aks-preflight.sh --env $(ENV)
+
+aks-status:      ## cluster, node pool and add-on status for ENV
+	bash scripts/ops/aks-ops.sh status --env $(ENV)
 
 smoke:           ## smoke test an environment, e.g. make smoke ENV=staging
 	scripts/ops/smoke-test.sh --base-url https://$(if $(filter prod,$(ENV)),,$(ENV).)shop.example.com

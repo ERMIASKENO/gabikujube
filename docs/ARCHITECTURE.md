@@ -121,12 +121,18 @@ pod SA (shop/order) ──projected token──▶ Entra ID (trusts AKS OIDC iss
 
 ## 7. Infrastructure
 
-* One root module, three `tfvars` and three state files. Each environment lives in its
-  own subscription (blast radius, RBAC, cost).
-* AKS: Azure CNI Overlay + Cilium, NAT Gateway egress (stable IP, no SNAT exhaustion),
-  Entra-only auth with local accounts disabled, a tainted system pool, an autoscaled
-  3-zone apps pool, an optional spot pool, managed KEDA and VPA add-ons, patch and
-  node-image auto-upgrade in maintenance windows, control-plane logs to Log Analytics.
+* One root module, a shared `terraform.tfvars`, three `envs/<env>.tfvars` and three
+  state files. Each environment lives in its own subscription (blast radius, RBAC,
+  cost). Every building block sits behind a switch (`components`), and the manual
+  `terraform-deploy` workflow deploys the components you name to the environment you
+  name. See `infra/terraform/README.md`.
+* AKS: Standard tier, Azure CNI Overlay + Cilium, NAT Gateway egress (stable IP, no
+  SNAT exhaustion), a system pool and any number of user pools (fixed size or
+  autoscaled, regular or spot), Container insights with its data collection rule, the
+  Istio-based service mesh add-on, managed KEDA and VPA add-ons, patch and node-image
+  auto-upgrade in maintenance windows, control-plane logs to Log Analytics. Sign-in is
+  a per-environment choice: local accounts with Kubernetes RBAC (the current setting),
+  or Entra ID with Kubernetes RBAC or Azure RBAC.
 * Azure Managed Redis is deployed through **AzAPI**, because Azure Cache for Redis is
   retiring and azurerm coverage lags.
 * Guard-rails: `prevent_destroy` on the database, validations on inputs, `check` blocks

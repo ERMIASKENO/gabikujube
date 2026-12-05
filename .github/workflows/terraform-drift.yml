@@ -1,6 +1,9 @@
 # Nightly drift detection: someone changed something in the portal, or a
 # platform default moved. Opens (or updates) one issue per environment;
 # closes it automatically once code and reality match again.
+#
+# Environments come from the repository variable TF_ENVIRONMENTS (JSON list,
+# default ["dev"]), runners from TF_RUNNERS (see terraform.yml).
 name: terraform-drift
 
 on:
@@ -17,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [dev, staging, prod]
-    runs-on: ${{ matrix.env == 'dev' && 'ubuntu-24.04' || format('infra-{0}', matrix.env) }}
+        env: ${{ fromJSON(vars.TF_ENVIRONMENTS || '["dev"]') }}
+    runs-on: ${{ fromJSON(vars.TF_RUNNERS || '{}')[matrix.env] || 'ubuntu-24.04' }}
     timeout-minutes: 30
     environment: ${{ matrix.env }}-plan
     permissions:

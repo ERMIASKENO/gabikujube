@@ -1,19 +1,36 @@
-# Infrastructure pipeline.
-#   PR:   fmt, tflint, IaC security scan, module tests, plan for every env
-#         (posted as a PR comment)
-#   main: plan -> [approval] -> apply the SAME saved plan, dev -> staging -> prod
+# Infrastructure checks. Nothing is deployed from here.
+#   every PR / push to main: fmt, validate, tflint, module tests, IaC scan
+#   PR only:                 plan for every environment listed in the repository
+#                            variable TF_ENVIRONMENTS, posted as a PR comment
 #
-# Identities: *-plan environments use a read-only identity (Reader + state
-# blob access). Apply environments use a deploy identity and need approval.
+# Deploying is always an explicit, manual run of terraform-deploy.yml, where you
+# pick the environment, the action and the components.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables):
+#   AZURE_TENANT_ID   set by scripts/bootstrap/github-oidc.sh; plans are skipped until it exists
+#   TF_ENVIRONMENTS   JSON list of environments to plan on PRs, default ["dev"]
+#   TF_RUNNERS        optional JSON map environment -> runner label for environments
+#                     that need a runner inside the network, e.g. {"prod":"infra-prod"}
 name: terraform
 
 on:
   pull_request:
-    paths: ["infra/terraform/**", "scripts/linux/**", ".github/workflows/terraform.yml"]
+    paths:
+      - "infra/terraform/**"
+      - "scripts/linux/**"
+      - "scripts/ci/tf-targets.sh"
+      - ".github/workflows/terraform.yml"
+      - ".github/workflows/terraform-deploy.yml"
+      - ".github/workflows/_terraform-apply.yml"
   push:
     branches: [main]
-    paths: ["infra/terraform/**", "scripts/linux/**", ".github/workflows/terraform.yml"]
-  workflow_dispatch:
+    paths:
+      - "infra/terraform/**"
+      - "scripts/linux/**"
+      - "scripts/ci/tf-targets.sh"
+      - ".github/workflows/terraform.yml"
+      - ".github/workflows/terraform-deploy.yml"
+      - ".github/workflows/_terraform-apply.yml"
 
 permissions:
   contents: read
@@ -27,7 +44,7 @@ env:
 jobs:
   static:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
@@ -51,8 +68,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}   # avoids rate limits when downloading the ruleset plugin
         run: tflint --init && tflint --recursive --config "$PWD/.tflint.hcl"
       - name: Module tests (mocked providers, no cloud access)
-        working-directory: infra/terraform/modules/network
-        run: terraform init -backend=false && terraform test
+        run: |
+          for d in infra/terraform/modules/*/; do
+            [[ -d "${d}tests" ]] || continue
+            echo "::group::terraform test ${d}"
+            terraform -chdir="$d" init -backend=false -input=false >/dev/null
+            terraform -chdir="$d" test
+            echo "::endgroup::"
+          done
+      - name: Components the deploy workflow can select
+        run: bash scripts/ci/tf-targets.sh --list
       - name: IaC misconfiguration scan (report-only until the baseline is triaged)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -72,13 +97,12 @@ jobs:
   plan:
     needs: static
     # Simulation mode: skip cloud plans until Azure OIDC is configured
-    if: vars.AZURE_TENANT_ID != ''
+    if: github.event_name == 'pull_request' && vars.AZURE_TENANT_ID != ''
     strategy:
       fail-fast: false
       matrix:
-        env: [dev, staging, prod]
-    # staging/prod have private endpoints: plan from runners inside the VNet
-    runs-on: ${{ matrix.env == 'dev' && 'ubuntu-24.04' || format('infra-{0}', matrix.env) }}
+        env: ${{ fromJSON(vars.TF_ENVIRONMENTS || '["dev"]') }}
+    runs-on: ${{ fromJSON(vars.TF_RUNNERS || '{}')[matrix.env] || 'ubuntu-24.04' }}
     timeout-minutes: 30
     environment: ${{ matrix.env }}-plan
     concurrency:
@@ -104,10 +128,8 @@ jobs:
           terraform_wrapper: false
       - name: init
         working-directory: ${{ env.WORKDIR }}
-        # after the first init, commit .terraform.lock.hcl and add -lockfile=readonly
         run: terraform init -backend-config="envs/${ENV}.backend.hcl"
       - name: plan
-        id: plan
         working-directory: ${{ env.WORKDIR }}
         run: |
           set +e
@@ -115,7 +137,6 @@ jobs:
           code=$?
           set -e
           [[ ${code} -eq 1 ]] && exit 1
-          echo "changes=$([[ ${code} -eq 2 ]] && echo true || echo false)" >>"${GITHUB_OUTPUT}"
           terraform show -no-color tfplan > plan.txt
           {
             echo "## Terraform plan: ${ENV}"
@@ -131,7 +152,6 @@ jobs:
           } > summary.md
           cat summary.md >>"${GITHUB_STEP_SUMMARY}"
       - name: Comment plan on PR (upsert)
-        if: github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SUMMARY_FILE: ${{ env.WORKDIR }}/summary.md
@@ -145,31 +165,3 @@ jobs:
             const payload = { ...context.repo, body: `${marker}\n${body}` };
             if (existing) await github.rest.issues.updateComment({ ...payload, comment_id: existing.id });
             else await github.rest.issues.createComment({ ...payload, issue_number: context.issue.number });
-      - name: Upload saved plan
-        if: github.event_name != 'pull_request' && steps.plan.outputs.changes == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tfplan-${{ matrix.env }}
-          path: ${{ env.WORKDIR }}/tfplan
-          retention-days: 3
-    outputs:
-      changes: ${{ steps.plan.outputs.changes }}
-
-  apply-dev:
-    needs: plan
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/_terraform-apply.yml
-    with: { env: dev, runner: ubuntu-24.04 }
-    permissions: { contents: read, id-token: write }
-
-  apply-staging:
-    needs: apply-dev
-    uses: ./.github/workflows/_terraform-apply.yml
-    with: { env: staging, runner: infra-staging }
-    permissions: { contents: read, id-token: write }
-
-  apply-prod:
-    needs: apply-staging
-    uses: ./.github/workflows/_terraform-apply.yml
-    with: { env: prod, runner: infra-prod }
-    permissions: { contents: read, id-token: write }
