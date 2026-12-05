@@ -126,9 +126,9 @@ jobs:
             args+=(-destroy)
           fi
           # word splitting is intended: one -target=... argument per word
-          read -r -a targets <<<"${TARGETS}"
+          read -r -a selected <<<"${TARGETS}"
           set +e
-          terraform plan "${args[@]}" "${targets[@]}"
+          terraform plan "${args[@]}" "${selected[@]}"
           code=$?
           set -e
           [[ ${code} -eq 1 ]] && exit 1
