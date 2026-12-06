@@ -29,6 +29,12 @@ case "${!#}" in
   */api/recommendations*) body='{"recommendations":["sku-1002"]}' ;;
   */api/users/register) code=201 body='{"id":"u-1"}' ;;
   */api/users/login) body="${STUB_LOGIN_BODY:-{\"accessToken\":\"stub-token\"\}}" ;;
+  */api/orders/*)
+    if [[ "${signed_in}" == true ]]; then
+      code="${STUB_READ_CODE:-200}" body="${STUB_READ_BODY:-{\"orderId\":\"ord_1\",\"status\":\"paid\"\}}"
+    else
+      code=403 body='RBAC: access denied'
+    fi ;;
   */api/orders)
     if [[ "${signed_in}" == true && "${STUB_ORDER:-}" == hangs ]]; then
       echo 'curl: (28) Operation timed out' >&2
@@ -109,6 +115,8 @@ refute_option() {
   grep -q -F -- 'https://shop.test/api/users/register' "${STUB_LOG}"
   grep -q -F -- 'https://shop.test/api/users/login' "${STUB_LOG}"
   grep -q -E -- '-H authorization: Bearer stub-token --data \{"userId":"smoke-[0-9-]+-buyer","country":"PL","cardToken":"tok_visa"\} https://shop.test/api/orders$' "${STUB_LOG}"
+  # the order is read back by its number, with the same token
+  grep -q -E -- '-X GET .*-H authorization: Bearer stub-token https://shop.test/api/orders/ord_1$' "${STUB_LOG}"
   # neither the token nor the password of the throwaway account is printed
   [[ "${output}" != *"stub-token"* ]]
   [[ "${output}" != *"password"* ]]
@@ -128,6 +136,19 @@ refute_option() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"FAIL signed-in checkout at: read the order (expected status: paid)"* ]]
   [[ "${output}" == *'"status":"payment_declined"'* ]]
+}
+
+@test "smoke-test --checkout reports an order that cannot be read back" {
+  STUB_READ_CODE=404 STUB_READ_BODY='{"error":"no such order"}' smoke --base-url https://shop.test --checkout
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL signed-in checkout at: read the order back by its number"* ]]
+  [[ "${output}" == *'HTTP 404: {"error":"no such order"}'* ]]
+}
+
+@test "smoke-test --checkout reports a different order read back" {
+  STUB_READ_BODY='{"orderId":"ord_2","status":"paid"}' smoke --base-url https://shop.test --checkout
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL signed-in checkout at: compare the order read back (expected ord_1, status paid)"* ]]
 }
 
 @test "smoke-test --checkout never prints the answer of the sign-in" {

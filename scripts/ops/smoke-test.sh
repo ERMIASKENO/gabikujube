@@ -7,9 +7,10 @@
 #               environment published with a self-signed certificate (dev):
 #               the connection is still encrypted, the server is not verified.
 #   --checkout  also place one order the way a shopper does: create a
-#               throwaway account, sign in, fill a cart and check out with
-#               the access token. Off by default because it leaves traces:
-#               the account stays in the user service and one unit of
+#               throwaway account, sign in, fill a cart, check out with
+#               the access token and read the order back by its number.
+#               Off by default because it leaves traces: the account and
+#               the order stay in their databases and one unit of
 #               sku-1001 leaves the stock. The payment service is a
 #               simulator, nothing is charged. When the order is not
 #               accepted, the HTTP status and the answer are printed.
@@ -90,7 +91,7 @@ status_of() { # method path [json-body] [header] -> checkout_code; the answer go
 }
 
 signed_in_checkout() {
-  local email="${buyer}@smoke.invalid" password="smoke-${user}-${RANDOM}${RANDOM}" token
+  local email="${buyer}@smoke.invalid" password="smoke-${user}-${RANDOM}${RANDOM}" token order_id
   checkout_step="create an account (user service)"
   status_of POST /api/users/register "{\"email\":\"${email}\",\"password\":\"${password}\",\"name\":\"smoke test\"}"
   [[ "${checkout_code}" == "201" ]] || return 1
@@ -108,7 +109,13 @@ signed_in_checkout() {
   status_of POST /api/orders "{\"userId\":\"${buyer}\",\"country\":\"PL\",\"cardToken\":\"tok_visa\"}" "authorization: Bearer ${token}"
   [[ "${checkout_code}" == "201" ]] || return 1
   checkout_step="read the order (expected status: paid)"
-  jq -e '.status == "paid"' "${checkout_answer}" >/dev/null
+  jq -e '.status == "paid"' "${checkout_answer}" >/dev/null || return 1
+  order_id="$(jq -r '.orderId' "${checkout_answer}")"
+  checkout_step="read the order back by its number (order service and its store)"
+  status_of GET "/api/orders/${order_id}" "" "authorization: Bearer ${token}"
+  [[ "${checkout_code}" == "200" ]] || return 1
+  checkout_step="compare the order read back (expected ${order_id}, status paid)"
+  [[ "$(jq -r '.orderId + " " + .status' "${checkout_answer}" 2>/dev/null)" == "${order_id} paid" ]]
 }
 
 if [[ "${CHECKOUT}" == true ]]; then

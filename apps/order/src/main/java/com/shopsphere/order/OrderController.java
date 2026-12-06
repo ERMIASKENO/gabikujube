@@ -2,6 +2,8 @@ package com.shopsphere.order;
 
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -22,6 +24,8 @@ import jakarta.validation.constraints.NotBlank;
 public class OrderController {
 
     public record PlaceOrderRequest(@NotBlank String userId, @NotBlank String country, @NotBlank String cardToken) {}
+
+    private static final Logger log = LoggerFactory.getLogger(OrderController.class);
 
     private final OrderService service;
 
@@ -45,6 +49,13 @@ public class OrderController {
     @ExceptionHandler(IllegalStateException.class)
     ResponseEntity<Map<String, String>> badState(IllegalStateException e) {
         return ResponseEntity.status(422).body(Map.of("error", e.getMessage())); // 422 Unprocessable Content
+    }
+
+    /** The order store could not be reached. Nothing was reserved or charged for a new order. */
+    @ExceptionHandler(OrderStoreException.class)
+    ResponseEntity<Map<String, String>> storeUnavailable(OrderStoreException e) {
+        log.error("order store unavailable", e);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "order store unavailable"));
     }
 
     /** Downstream 409 (out of stock) etc. is surfaced as-is; 5xx becomes 502. */

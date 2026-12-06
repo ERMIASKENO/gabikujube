@@ -30,6 +30,9 @@ services:
   shipping: ${SHIPPING_URL:http://shipping:8080}
   payment: ${PAYMENT_URL:http://payment:8080}
 
+orders:
+  database-url: ${DATABASE_URL:}   # postgresql://user:password@host:5432/orders?sslmode=require; empty = memory
+
 servicebus:
   fqdn: ${SERVICEBUS_FQDN:}
   topic: ${SERVICEBUS_TOPIC:order-events}
