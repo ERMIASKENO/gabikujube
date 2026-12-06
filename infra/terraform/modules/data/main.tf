@@ -5,6 +5,16 @@
 #                              -> azurerm_key_vault_secret.value_wo (write-only)
 # Rotate by bumping var.secret_version (Terraform >= 1.11).
 #
+# The password exists only while Terraform runs and is different in every run.
+# The server and the Key Vault secret receive it in the same apply, and only
+# when var.secret_version changes. An apply that creates the server and then
+# stops before the secret is written (a rejected secret, a lost connection)
+# therefore leaves the two with different passwords, and the next apply does
+# not repair it: applications then fail with
+#   password authentication failed for user "shopadmin"
+# Repair = rotate: bump secret_version and apply the data component, which
+# writes one new password to both. Then scripts/ops/refresh-secrets.sh.
+#
 # Landing-zone policy ("Secrets should have the specified maximum validity
 # period") refuses secrets without an expiry date, so every secret gets one:
 # var.secret_validity_days after it was issued. The issue time is recorded once

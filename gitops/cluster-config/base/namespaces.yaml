@@ -18,12 +18,20 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
     shopsphere.io/tier: apps
 ---
+# The gateway pods in this namespace are created by the Istio add-on, and it
+# sets no seccomp profile on them (not one of the fields the add-on lets us
+# change). "restricted" refuses such pods, so the gateway would never get a
+# pod, an address or the Programmed condition. "baseline" still forbids
+# privileged containers, host namespaces, host ports and host paths; what
+# falls short of "restricted" is reported (warn, audit) instead of refused.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: istio-ingress
   labels:
-    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
 ---
 apiVersion: v1
 kind: Namespace

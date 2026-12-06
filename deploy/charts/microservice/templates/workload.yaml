@@ -64,10 +64,13 @@ spec:
         args:
           - name: url
             value: http://{{ $name }}-preview.{{ .Release.Namespace }}.svc.cluster.local:8080{{ .Values.probes.readiness.path }}
-      # ...and keep passing after the switch, or Rollouts flips back to blue
+      # ...and keep passing after the switch, or Rollouts flips back to blue.
+      # A bounded template: an analysis that never ends (success-rate, used by
+      # the canary background analysis) is refused here as "runs indefinitely"
+      # and the Rollout stays Degraded/InvalidSpec without creating a pod.
       postPromotionAnalysis:
         templates:
-          - templateName: success-rate
+          - templateName: success-rate-window
             clusterScope: true
         args:
           - name: service

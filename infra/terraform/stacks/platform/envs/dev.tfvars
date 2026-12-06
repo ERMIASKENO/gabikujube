@@ -97,6 +97,12 @@ data = {
   servicebus_premium = false
 }
 
+# Bump to give PostgreSQL a new admin password and renew the expiry date of the
+# generated Key Vault secrets (deploy component data, then
+# scripts/ops/refresh-secrets.sh). 2: the first apply of this environment
+# stopped between creating the server and storing its password.
+secret_version = 2
+
 ci_principal_id = ""
 
 # dev publishes the shop gateway directly on a public address (self-signed
