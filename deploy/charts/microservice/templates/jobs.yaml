@@ -55,8 +55,12 @@ spec:
 
 {{- if .Values.migrationJob.enabled }}
 ---
-# Schema migration runs BEFORE the new version rolls out (Argo CD PreSync
-# hook). If it fails, the sync stops and the old version keeps serving.
+# Schema migration runs BEFORE the new version rolls out. If it fails, the
+# sync stops and the old version keeps serving.
+# It is a Sync hook in wave -1, not a PreSync hook: the Job needs the
+# ServiceAccount and the Secret (ExternalSecret), which are created in wave -2
+# of the same sync. A PreSync hook runs before either exists, so on the first
+# deployment of a service it could never start. Everything else is wave 0.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -64,7 +68,8 @@ metadata:
   labels:
     {{- include "ms.labels" . | nindent 4 }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     helm.sh/hook: pre-install,pre-upgrade
 spec:

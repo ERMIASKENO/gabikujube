@@ -9,7 +9,8 @@
 #      single sign-on needs scripts/bootstrap/argocd-sso.sh to have run first
 #   4. apply the root app-of-apps for this environment
 #   5. wait until every Application is Synced + Healthy, reporting what is
-#      still pending; safe to run again at any time
+#      still pending and which of its resources hold it up; safe to run again
+#      at any time, also after the root app was deleted by hand
 #
 # The cluster is looked up in the subscription that
 # infra/terraform/stacks/platform/envs/<env>.tfvars pins, not in whatever
@@ -115,6 +116,25 @@ helm upgrade --install argocd argo/argo-cd --namespace argocd \
   "${values_args[@]}" \
   --wait --timeout 10m
 
+# A root app that is being deleted cannot be brought back by applying it again:
+# its finalizer keeps removing what it manages (the ApplicationSets, through
+# them the Applications, and through those what they installed) until nothing
+# is left. Stop that teardown where it is, so that the root app applied below
+# takes over whatever is still in the cluster instead of losing it.
+if [[ -n "$(kubectl get applications.argoproj.io root -n argocd -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null || true)" ]]; then
+  log_warn "the root application is being deleted: stopping the teardown (what is still installed stays in place)"
+  mapfile -t terminating < <(kubectl get applications.argoproj.io,applicationsets.argoproj.io -n argocd -o json |
+    jq -r '.items[] | select(.metadata.deletionTimestamp != null) | "\(.kind | ascii_downcase)s.argoproj.io/\(.metadata.name)"')
+  for obj in "${terminating[@]}"; do
+    log_warn "  releasing ${obj}"
+    kubectl patch "${obj}" -n argocd --type merge -p '{"metadata":{"finalizers":null}}' >/dev/null
+  done
+  for obj in "${terminating[@]}"; do
+    kubectl wait --for=delete "${obj}" -n argocd --timeout=120s >/dev/null 2>&1 ||
+      log_warn "  ${obj} is still there after two minutes; carrying on"
+  done
+fi
+
 log_info "applying root app-of-apps for ${ENV_NAME}"
 kubectl apply -f "${ROOT}/gitops/bootstrap/root-${ENV_NAME}.yaml"
 
@@ -137,16 +157,24 @@ while true; do
   total="$(jq '.items | length' <<<"${apps}")"
   ready="$(jq '[.items[] | select(.status.sync.status=="Synced" and .status.health.status=="Healthy")] | length' <<<"${apps}")"
   log_info "applications healthy: ${ready}/${total}"
-  # say what is still pending, and why, whenever that changes
+  # say what is still pending, and why, whenever that changes: the message of
+  # the running or failed sync, the first warning, and under each application
+  # the resources that are out of sync or not healthy
   report="$(jq -r '
     .items[]
     | select(.status.sync.status != "Synced" or .status.health.status != "Healthy")
     | "  \(.metadata.name): \(.status.sync.status // "no status yet")/\(.status.health.status // "-")"
+      + (if .metadata.deletionTimestamp != null then " | being deleted" else "" end)
       + (if .status.operationState.phase == "Running" or .status.operationState.phase == "Failed" or .status.operationState.phase == "Error"
-         then " | " + ((.status.operationState.message // "")[0:200]) else "" end)
+         then " | " + ((.status.operationState.message // "")[0:600]) else "" end)
       + (if ((.status.conditions // []) | length) > 0
          then " | " + ((.status.conditions[0].message // "")[0:200]) else "" end)
-    ' <<<"${apps}" 2>/dev/null || true)"
+      + ([ (.status.resources // [])[]
+           | select(.status == "OutOfSync" or ((.health.status // "Healthy") != "Healthy"))
+           | "\n      \(.kind)/\(.name): \(.status // "-")/\(.health.status // "-")"
+             + (if .health.message then " " + (.health.message[0:200]) else "" end)
+         ][0:8] | join(""))
+    ' <<<"${apps}" || true)"
   if [[ -n "${report}" && "${report}" != "${last_report}" ]]; then
     printf '%s\n' "${report}" >&2
     last_report="${report}"

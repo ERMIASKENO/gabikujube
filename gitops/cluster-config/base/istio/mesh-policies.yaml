@@ -21,6 +21,12 @@ spec: {}
 ---
 # Telemetry API: traces to the OTel pipeline (Alloy -> Tempo) and Envoy
 # access logs (-> Loki). Sampling is patched per environment.
+# The add-on accepts only part of the Telemetry API (anything else is rejected
+# by its admission webhook): accessLogging.match / .disabled / .providers,
+# metrics.* and tracing.*. accessLogging.filter is not among them, so every
+# request is logged; turn logging off per workload with a Telemetry that sets
+# accessLogging.disabled if the volume becomes a problem.
+#   https://learn.microsoft.com/azure/aks/istio-telemetry
 apiVersion: telemetry.istio.io/v1
 kind: Telemetry
 metadata:
@@ -34,5 +40,3 @@ spec:
   accessLogging:
     - providers:
         - name: envoy
-      filter:
-        expression: "response.code >= 400 || response.duration > 1000"   # log errors and slow calls only

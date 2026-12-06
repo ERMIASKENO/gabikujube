@@ -48,7 +48,8 @@ browser ─TLS─▶ Azure Front Door Premium (anycast, WAF: OWASP DRS 2.1 + bot
 Argo CD is told to `ignoreDifferences` on HTTPRoute weights and Rollouts-managed
 Service selectors. Otherwise self-heal would fight the canary.
 
-**Database changes** run as an Argo CD `PreSync` Job before the new pods start, and
+**Database changes** run as an Argo CD hook Job before the new pods start (a `Sync`
+hook one wave ahead of the workload, after the ServiceAccount and the Secret it needs), and
 must be backward compatible (expand → migrate → contract), because old and new pods
 serve side by side during a canary.
 
@@ -72,7 +73,7 @@ sequenceDiagram
   CI->>P: promote(dev, digests)
   P->>Git: bot commit: dev digest bump
   Argo->>Git: poll / webhook
-  Argo->>AR: sync Rollout (PreSync migration first)
+  Argo->>AR: sync Rollout (migration Job first)
   AR->>AR: canary steps, Prometheus analysis
   Argo->>GH: repository_dispatch (Notifications)
   GH->>GH: post-deploy: smoke tests + Deployment record (DORA)

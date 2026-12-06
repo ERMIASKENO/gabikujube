@@ -1,83 +1,95 @@
-# Admission policies (Kyverno). Supply-chain rule: only images built by OUR
-# reusable workflow on main, signed keyless with GitHub OIDC, may run in shop.
-# The certificate identity of a reusable-workflow signature is the *called*
-# workflow (job_workflow_ref), so a fork or a copied workflow can't forge it.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Admission policies (Kyverno). Written as the CEL policy types of the
+# policies.kyverno.io group: Kyverno 1.20 no longer runs kyverno.io/v1
+# ClusterPolicy and rejects new ones.
+#
+# Supply-chain rule: only images built by OUR reusable workflow on main, signed
+# keyless with GitHub OIDC, may run in shop. The certificate identity of a
+# reusable-workflow signature is the *called* workflow (job_workflow_ref), so a
+# fork or a copied workflow can't forge it.
+#
+# Kyverno reads the signature from the registry. The registries are private, so
+# the Kyverno admission controller needs an identity that may pull from them
+# (AcrPull) before this policy can pass; until then every check reports a
+# failure. That is why an environment enforces it (Deny) only once that
+# identity is in place, and dev only reports (see overlays/dev).
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: verify-shopsphere-images
   annotations:
     policies.kyverno.io/title: Verify image signatures (Sigstore keyless)
 spec:
-  webhookTimeoutSeconds: 15
-  background: false
-  rules:
-    - name: cosign-keyless-github
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["shop"]
-      verifyImages:
-        - imageReferences: ["*.azurecr.io/shopsphere/*"]
-          failureAction: Enforce          # patched to Audit in dev
-          mutateDigest: true              # rewrite tag -> digest at admission
-          verifyDigest: true
-          required: true
-          attestors:
-            - entries:
-                - keyless:
-                    issuer: https://token.actions.githubusercontent.com
-                    subjectRegExp: "^https://github\\.com/ERMIASKENO/gabikujube/\\.github/workflows/_build-service\\.yml@refs/heads/main$"
-                    rekor:
-                      url: https://rekor.sigstore.dev
+  validationActions: [Deny]             # patched to Audit in dev
+  failurePolicy: Fail                   # patched to Ignore in dev
+  webhookConfiguration:
+    timeoutSeconds: 15
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: shop
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchImageReferences:
+    - glob: "*.azurecr.io/shopsphere/*"
+  credentials:
+    providers: ["azure"]                # workload identity / managed identity of the admission controller
+  validationConfigurations:
+    mutateDigest: true                  # rewrite tag -> digest at admission
+    verifyDigest: true
+    required: true
+  attestors:
+    - name: github
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: "^https://github\\.com/ERMIASKENO/gabikujube/\\.github/workflows/_build-service\\.yml@refs/heads/main$"
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.github])).all(e, e > 0)
+      message: "Image is not signed by the ShopSphere build workflow on main."
 ---
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Only the application containers are checked (spec.containers), as before.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: workload-hygiene
 spec:
-  background: true
-  rules:
-    - name: require-requests
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["shop"]
-      validate:
-        failureAction: Enforce
-        message: "CPU and memory requests are required (the scheduler and HPA depend on them)."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  requests:
-                    cpu: "?*"
-                    memory: "?*"
-    - name: disallow-latest-tag
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["shop"]
-      validate:
-        failureAction: Enforce
-        message: "Mutable :latest tags are not allowed; deploy by digest."
-        pattern:
-          spec:
-            containers:
-              - image: "!*:latest"
-    - name: allowed-registries
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["shop"]
-      validate:
-        failureAction: Enforce
-        message: "Images must come from the platform ACR (or the pinned curl image used by smoke tests)."
-        pattern:
-          spec:
-            containers:
-              - image: "*.azurecr.io/* | curlimages/curl:*"
+  validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: shop
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          has(c.resources) && has(c.resources.requests) &&
+          'cpu' in c.resources.requests && 'memory' in c.resources.requests)
+      message: "CPU and memory requests are required (the scheduler and HPA depend on them)."
+    - expression: >-
+        object.spec.containers.all(c, !c.image.endsWith(':latest'))
+      message: "Mutable :latest tags are not allowed; deploy by digest."
+    # the mesh proxy is injected by the AKS Istio add-on from Microsoft's
+    # registry; it only shows up here when it runs as a regular container
+    - expression: >-
+        object.spec.containers.all(c,
+          c.image.matches('^[a-z0-9]+\\.azurecr\\.io/') ||
+          c.image.startsWith('curlimages/curl:') ||
+          c.image.startsWith('mcr.microsoft.com/oss/'))
+      message: "Images must come from the platform ACR (or the pinned curl image used by smoke tests)."
