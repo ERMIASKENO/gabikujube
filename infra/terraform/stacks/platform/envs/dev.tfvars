@@ -9,17 +9,20 @@ address_space   = "10.10.0.0/16"
 # Set when a globally unique name (container registry, Key Vault) is already taken.
 unique_suffix = ""
 
-# What this environment consists of. Switch a block on when you need it:
+# What this environment consists of. Switch a block on or off as needed:
 # keyvault + data + workload_identity are what the shop services need for
 # Redis, PostgreSQL and Service Bus.
+# jumpbox (ops VM + Bastion) is off: the Azure portal is used instead.
+# edge (Front Door + WAF) is the second phase: it needs the cluster's ingress
+# gateway and a real public host name first.
 components = {
   network           = true
   monitoring        = true
   acr               = true
   aks               = true
-  keyvault          = false
-  data              = false
-  workload_identity = false
+  keyvault          = true
+  data              = true
+  workload_identity = true
   jumpbox           = false
   edge              = false
   alerts            = true

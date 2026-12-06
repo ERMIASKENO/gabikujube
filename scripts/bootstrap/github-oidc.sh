@@ -16,7 +16,7 @@
 #
 # Usage: github-oidc.sh --repo ERMIASKENO/gabikujube --env prod --subscription <id>
 #                       [--location westeurope] [--configure-github]
-#                       [--state-storage-account stshopspheretfstate] [--state-subscription <id>]
+#                       [--state-storage-account stshopspheretf056836ea] [--state-subscription <id>]
 #
 #   --configure-github  also create the GitHub environments (<env>-plan, <env>,
 #                       and ci-publish for dev) and set the variables the
@@ -37,7 +37,7 @@ require_cmd az jq
 
 REPO="" ENV_NAME="" SUBSCRIPTION="" LOCATION="westeurope" CONFIGURE_GITHUB=false
 RG="rg-shopsphere-identity"
-TFSTATE_SCOPE_SA="stshopspheretfstate"
+TFSTATE_SCOPE_SA="stshopspheretf056836ea"
 STATE_SUBSCRIPTION=""
 
 while [[ $# -gt 0 ]]; do

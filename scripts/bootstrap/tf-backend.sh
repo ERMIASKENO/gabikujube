@@ -9,7 +9,7 @@
 #
 # Usage: tf-backend.sh --subscription <id> [--location westeurope]
 #                      [--resource-group rg-shopsphere-tfstate]
-#                      [--storage-account stshopspheretfstate] [--sku Standard_ZRS]
+#                      [--storage-account stshopspheretf056836ea] [--sku Standard_ZRS]
 #                      [--grant-me]
 #
 #   --storage-account  globally unique, 3-24 lowercase letters and digits. If the
@@ -30,7 +30,7 @@ require_cmd az
 
 SUBSCRIPTION="" LOCATION="westeurope" SKU="Standard_ZRS" GRANT_ME=false
 RG="rg-shopsphere-tfstate"
-SA="stshopspheretfstate"
+SA="stshopspheretf056836ea"
 CONTAINER="tfstate"
 
 while [[ $# -gt 0 ]]; do

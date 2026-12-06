@@ -16,12 +16,19 @@
 # infra/terraform/stacks/platform/envs/<env>.tfvars (components = {...});
 # this workflow decides how much of it one run touches.
 #
-# Identities: the plan job runs in the GitHub environment "<env>-plan"
-# (read-only identity), the apply job in "<env>" (deploy identity; add required
-# reviewers there to gate applies). scripts/bootstrap/github-oidc.sh creates
-# both, one identity each. With a single identity for everything, its federated
-# credentials must cover the subjects repo:<owner>/<repo>:environment:<env>-plan
-# and repo:<owner>/<repo>:environment:<env>.
+# Identities: plan and apply both run in the GitHub environment "<env>" (add
+# required reviewers there to gate applies), so one identity with one federated
+# credential - subject repo:<owner>/<repo>:environment:<env> - is enough.
+# To plan with a separate read-only identity, set the repository variable
+# TF_PLAN_ENVIRONMENT_SUFFIX to "-plan": plans then run in "<env>-plan"
+# (scripts/bootstrap/github-oidc.sh creates both identities).
+#
+# The identity needs on the subscription: Contributor, plus the right to assign
+# roles (Role Based Access Control Administrator) - the cluster, the registry
+# and the state storage are wired together with role assignments.
+#
+# State storage: created on the first run from envs/<env>.backend.hcl
+# (scripts/ci/ensure-state-backend.sh), only checked afterwards.
 #
 # Azure sign-in values (OIDC, no client secret). Each is read from a variable
 # first, then from a secret, at environment or repository level:
@@ -73,7 +80,7 @@ jobs:
   plan:
     runs-on: ${{ fromJSON(vars.TF_RUNNERS || '{}')[inputs.environment] || 'ubuntu-24.04' }}
     timeout-minutes: 30
-    environment: ${{ inputs.environment }}-plan
+    environment: ${{ inputs.environment }}${{ vars.TF_PLAN_ENVIRONMENT_SUFFIX }}
     permissions:
       contents: read
       id-token: write
@@ -119,6 +126,13 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ env.ARM_CLIENT_ID }}
+          tenant-id: ${{ env.ARM_TENANT_ID }}
+          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
+      - name: State storage (created on the first run, checked afterwards)
+        run: bash scripts/ci/ensure-state-backend.sh "${WORKDIR}/envs/${ENV}.backend.hcl"
       - name: init
         working-directory: ${{ env.WORKDIR }}
         run: terraform init -backend-config="envs/${ENV}.backend.hcl"

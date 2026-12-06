@@ -10,6 +10,11 @@
 #   TF_ENVIRONMENTS   JSON list of environments to plan on PRs, default ["dev"]
 #   TF_RUNNERS        optional JSON map environment -> runner label for environments
 #                     that need a runner inside the network, e.g. {"prod":"infra-prod"}
+#   TF_PLAN_ENVIRONMENT_SUFFIX  optional. Empty (default): plans run in the GitHub
+#                     environment "<env>", so one identity with one federated
+#                     credential (subject ...:environment:<env>) does everything.
+#                     Set it to "-plan" to run plans in "<env>-plan" with a
+#                     separate read-only identity (scripts/bootstrap/github-oidc.sh).
 # Azure sign-in values (OIDC, no client secret). Each is read from a variable
 # first, then from a secret, at environment or repository level:
 #   client id        AZURE_CLIENT_ID
@@ -23,7 +28,7 @@ on:
     paths:
       - "infra/terraform/**"
       - "scripts/linux/**"
-      - "scripts/ci/tf-targets.sh"
+      - "scripts/ci/**"
       - ".github/workflows/terraform.yml"
       - ".github/workflows/terraform-deploy.yml"
       - ".github/workflows/_terraform-apply.yml"
@@ -32,7 +37,7 @@ on:
     paths:
       - "infra/terraform/**"
       - "scripts/linux/**"
-      - "scripts/ci/tf-targets.sh"
+      - "scripts/ci/**"
       - ".github/workflows/terraform.yml"
       - ".github/workflows/terraform-deploy.yml"
       - ".github/workflows/_terraform-apply.yml"
@@ -124,7 +129,7 @@ jobs:
         env: ${{ fromJSON(vars.TF_ENVIRONMENTS || '["dev"]') }}
     runs-on: ${{ fromJSON(vars.TF_RUNNERS || '{}')[matrix.env] || 'ubuntu-24.04' }}
     timeout-minutes: 30
-    environment: ${{ matrix.env }}-plan
+    environment: ${{ matrix.env }}${{ vars.TF_PLAN_ENVIRONMENT_SUFFIX }}
     concurrency:
       group: tf-plan-${{ matrix.env }}-${{ github.ref }}
       cancel-in-progress: true
@@ -146,6 +151,13 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ env.ARM_CLIENT_ID }}
+          tenant-id: ${{ env.ARM_TENANT_ID }}
+          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
+      - name: State storage (created on the first run, checked afterwards)
+        run: bash scripts/ci/ensure-state-backend.sh "${WORKDIR}/envs/${ENV}.backend.hcl"
       - name: init
         working-directory: ${{ env.WORKDIR }}
         run: terraform init -backend-config="envs/${ENV}.backend.hcl"

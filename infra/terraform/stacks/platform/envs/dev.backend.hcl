@@ -6,7 +6,7 @@
 # If the state storage sits in a different subscription than the environment,
 # add: subscription_id = "<state subscription id>"
 resource_group_name  = "rg-shopsphere-tfstate"
-storage_account_name = "stshopspheretfstate"
+storage_account_name = "stshopspheretf056836ea"
 container_name       = "tfstate"
 key                  = "platform/dev.tfstate"
 use_azuread_auth     = true # Entra RBAC on blob, no storage keys
