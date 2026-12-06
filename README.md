@@ -48,7 +48,7 @@ flowchart LR
 | payment | Go | **blue-green** | idempotency keys, fault injection to demo auto-rollback |
 | shipping | Go | canary | latency injection to demo p95 analysis failing |
 | user | Node 24 | canary | RS256 JWT issuer + JWKS used by the gateway |
-| inventory | Python 3.13 / FastAPI | canary | PostgreSQL, atomic reservations, PreSync migration Job, CronJob |
+| inventory | Python 3.13 / FastAPI | canary | PostgreSQL, atomic reservations, migration Job before each rollout, CronJob |
 | recommendation | Python / FastAPI | rolling | graceful degradation + fallback metric |
 | notification | Python worker | rolling + KEDA | Service Bus consumer, scale to zero, workload identity |
 

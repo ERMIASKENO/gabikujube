@@ -68,12 +68,16 @@ patches:
       - op: replace
         path: /spec/hard/requests.memory
         value: 24Gi
-  # dev: report unsigned images instead of blocking (local experiments)
-  - target: { kind: ClusterPolicy, name: verify-shopsphere-images }
+  # dev: report unsigned images instead of blocking (local experiments), and
+  # never hold up a pod because the check itself could not run
+  - target: { kind: ImageValidatingPolicy, name: verify-shopsphere-images }
     patch: |-
       - op: replace
-        path: /spec/rules/0/verifyImages/0/failureAction
-        value: Audit
+        path: /spec/validationActions
+        value: [Audit]
+      - op: replace
+        path: /spec/failurePolicy
+        value: Ignore
   # dev runs the smallest gateway the add-on allows (two replicas)
   - target: { kind: ConfigMap, name: shop-gateway-options }
     patch: |-
