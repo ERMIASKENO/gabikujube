@@ -20,6 +20,13 @@
 # var.secret_validity_days after it was issued. The issue time is recorded once
 # and renewed only when var.secret_version is bumped, so plans stay quiet.
 # Bump secret_version before the expiry date to rotate and renew.
+#
+# The policy counts the validity from the day a secret version was created, so
+# a later expiry date on an existing version is refused ("disallowed by
+# policy"). Every secret here is therefore written through value_wo with
+# value_wo_version = var.secret_version: a bump stores a new version (new
+# creation date) together with the new expiry date, also where the value
+# itself stays the same (the Redis key).
 
 resource "terraform_data" "secret_issued" {
   input            = plantimestamp()
@@ -151,11 +158,12 @@ resource "azapi_resource_action" "redis_keys" {
 
 # tflint-ignore: azurerm_resources_missing_prevent_destroy # derived value, regenerated on rotation
 resource "azurerm_key_vault_secret" "redis_password" {
-  name            = "cart-redis-password"
-  key_vault_id    = var.key_vault_id
-  content_type    = "password"
-  expiration_date = local.secret_expiry
-  value           = azapi_resource_action.redis_keys.sensitive_output.primaryKey
+  name             = "cart-redis-password"
+  key_vault_id     = var.key_vault_id
+  content_type     = "password"
+  expiration_date  = local.secret_expiry
+  value_wo_version = var.secret_version
+  value_wo         = azapi_resource_action.redis_keys.sensitive_output.primaryKey
 }
 
 resource "azurerm_private_endpoint" "redis" {
