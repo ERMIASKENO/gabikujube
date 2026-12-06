@@ -112,6 +112,71 @@ resource "azurerm_key_vault_secret" "inventory_dsn" {
   )
 }
 
+# One database per service that keeps data, on the same server: user (accounts)
+# and order (orders). Each service creates its own tables when it starts.
+# The databases are created one after the other (depends_on): a server that is
+# busy with one change can refuse the next.
+#
+# To give another service a database, add a database resource and a secret
+# like these, bump secret_version in envs/<env>.tfvars and deploy the data
+# component: a new secret can only be written together with a new password
+# (see the top of this file), so adding one is always a rotation.
+resource "azurerm_postgresql_flexible_server_database" "users" {
+  name      = "users"
+  server_id = azurerm_postgresql_flexible_server.this.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+
+  depends_on = [azurerm_postgresql_flexible_server_database.inventory]
+
+  lifecycle {
+    prevent_destroy = true # customer accounts
+  }
+}
+
+resource "azurerm_postgresql_flexible_server_database" "orders" {
+  name      = "orders"
+  server_id = azurerm_postgresql_flexible_server.this.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+
+  depends_on = [azurerm_postgresql_flexible_server_database.users]
+
+  lifecycle {
+    prevent_destroy = true # customer orders
+  }
+}
+
+# tflint-ignore: azurerm_resources_missing_prevent_destroy # derived value, regenerated on rotation
+resource "azurerm_key_vault_secret" "user_dsn" {
+  name             = "user-database-url"
+  key_vault_id     = var.key_vault_id
+  content_type     = "postgresql-dsn"
+  expiration_date  = local.secret_expiry
+  value_wo_version = var.secret_version
+  value_wo = format(
+    "postgresql://shopadmin:%s@%s:5432/%s?sslmode=require",
+    ephemeral.random_password.pg_admin.result,
+    azurerm_postgresql_flexible_server.this.fqdn,
+    azurerm_postgresql_flexible_server_database.users.name,
+  )
+}
+
+# tflint-ignore: azurerm_resources_missing_prevent_destroy # derived value, regenerated on rotation
+resource "azurerm_key_vault_secret" "order_dsn" {
+  name             = "order-database-url"
+  key_vault_id     = var.key_vault_id
+  content_type     = "postgresql-dsn"
+  expiration_date  = local.secret_expiry
+  value_wo_version = var.secret_version
+  value_wo = format(
+    "postgresql://shopadmin:%s@%s:5432/%s?sslmode=require",
+    ephemeral.random_password.pg_admin.result,
+    azurerm_postgresql_flexible_server.this.fqdn,
+    azurerm_postgresql_flexible_server_database.orders.name,
+  )
+}
+
 # ----------------------------------------------------------- Azure Managed Redis
 # Azure Cache for Redis is retiring; Azure Managed Redis is the replacement.
 # Deployed through AzAPI so we are not blocked on azurerm resource coverage.

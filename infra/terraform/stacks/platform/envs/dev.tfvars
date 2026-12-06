@@ -101,7 +101,9 @@ data = {
 # generated Key Vault secrets (deploy component data, then
 # scripts/ops/refresh-secrets.sh). 2: the first apply of this environment
 # stopped between creating the server and storing its password.
-secret_version = 2
+# 3: the user and order services got their own databases; their connection
+# secrets can only be written together with a new password.
+secret_version = 3
 
 ci_principal_id = ""
 

@@ -3,8 +3,9 @@ package com.shopsphere.order;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -14,7 +15,14 @@ import io.micrometer.core.instrument.MeterRegistry;
 
 /**
  * Checkout orchestration (synchronous saga with compensation points):
- * cart -> price -> reserve stock -> quote shipping -> charge -> clear cart -> publish event.
+ * cart -> price -> quote shipping -> store the order as pending -> reserve
+ * stock -> charge -> clear cart -> store the outcome -> publish event.
+ *
+ * Everything before the order is stored only reads. From there on each step
+ * changes something (stock, the card), and the stored order is the record of
+ * it: "pending" while the checkout runs, then "paid" or "payment_declined",
+ * or "failed" if a step did not answer. Orders live in the {@link OrderStore}.
+ *
  * The order-events message lets notification (and future consumers) react
  * asynchronously without order knowing about them.
  */
@@ -24,11 +32,12 @@ public class OrderService {
     public record Line(String productId, int quantity) {}
     public record Order(String orderId, String userId, String status, long totalCents, List<Line> items) {}
 
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+
     private final RestClient http;
     private final EventPublisher events;
     private final MeterRegistry meters;
-    private final Map<String, Order> orders = new ConcurrentHashMap<>();      // production: PostgreSQL
-    private final Map<String, String> idempotency = new ConcurrentHashMap<>(); // key -> orderId
+    private final OrderStore store;
 
     @Value("${services.cart}") String cartUrl;
     @Value("${services.catalog}") String catalogUrl;
@@ -36,10 +45,11 @@ public class OrderService {
     @Value("${services.shipping}") String shippingUrl;
     @Value("${services.payment}") String paymentUrl;
 
-    public OrderService(RestClient http, EventPublisher events, MeterRegistry meters) {
+    public OrderService(RestClient http, EventPublisher events, MeterRegistry meters, OrderStore store) {
         this.http = http;
         this.events = events;
         this.meters = meters;
+        this.store = store;
     }
 
     static long total(Map<String, Long> unitPrices, List<Line> items, long shippingCents) {
@@ -47,13 +57,16 @@ public class OrderService {
     }
 
     public Order find(String id) {
-        return orders.get(id);
+        return store.find(id);
     }
 
     @SuppressWarnings("unchecked")
     public Order placeOrder(String userId, String country, String cardToken, String idempotencyKey) {
-        if (idempotencyKey != null && idempotency.containsKey(idempotencyKey)) {
-            return orders.get(idempotency.get(idempotencyKey));
+        if (idempotencyKey != null) {
+            Order earlier = store.findByIdempotencyKey(idempotencyKey);
+            if (earlier != null) {
+                return earlier;
+            }
         }
         String orderId = "ord_" + UUID.randomUUID();
 
@@ -71,33 +84,63 @@ public class OrderService {
             prices.put(l.productId(), ((Number) p.get("priceCents")).longValue());
         }
 
-        http.post().uri(inventoryUrl + "/api/inventory/reserve").contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("orderId", orderId, "items", items)).retrieve().toBodilessEntity();
-
         Map<String, Object> quote = http.post().uri(shippingUrl + "/api/shipping/quote").contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("country", country, "items", items.stream().mapToInt(Line::quantity).sum()))
                 .retrieve().body(Map.class);
         long totalCents = total(prices, items, ((Number) quote.get("costCents")).longValue());
 
-        Map<String, Object> payment = http.post().uri(paymentUrl + "/api/payments/charge")
-                .header("Idempotency-Key", orderId) // safe for Istio to retry
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("orderId", orderId, "amountCents", totalCents, "currency", "EUR", "cardToken", cardToken))
-                .retrieve().body(Map.class);
-        String status = "approved".equals(payment.get("status")) ? "paid" : "payment_declined";
-        // compensation for declined payments (release reservation) would go here
+        // Stored before anything is reserved or charged. If the store cannot be
+        // reached the checkout stops here, with nothing to undo.
+        if (!store.create(new Order(orderId, userId, "pending", totalCents, items), idempotencyKey)) {
+            // the same Idempotency-Key arrived twice at the same moment: the other request owns the order
+            return store.findByIdempotencyKey(idempotencyKey);
+        }
+
+        String status;
+        try {
+            http.post().uri(inventoryUrl + "/api/inventory/reserve").contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("orderId", orderId, "items", items)).retrieve().toBodilessEntity();
+
+            Map<String, Object> payment = http.post().uri(paymentUrl + "/api/payments/charge")
+                    .header("Idempotency-Key", orderId) // safe for Istio to retry
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("orderId", orderId, "amountCents", totalCents, "currency", "EUR", "cardToken", cardToken))
+                    .retrieve().body(Map.class);
+            status = "approved".equals(payment.get("status")) ? "paid" : "payment_declined";
+            // compensation for declined payments (release reservation) would go here
+        } catch (RuntimeException e) {
+            // out of stock, or a service that did not answer: the client gets that
+            // answer and may try again with the same Idempotency-Key
+            abandon(orderId);
+            throw e;
+        }
 
         if ("paid".equals(status)) {
-            http.delete().uri(cartUrl + "/api/cart/{u}", userId).retrieve().toBodilessEntity();
+            try {
+                http.delete().uri(cartUrl + "/api/cart/{u}", userId).retrieve().toBodilessEntity();
+            } catch (RuntimeException e) {
+                // the card is charged: an order that is paid must not end as an error because of the cart
+                log.warn("order {} is paid but the cart of {} could not be emptied", orderId, userId, e);
+            }
         }
 
         Order order = new Order(orderId, userId, status, totalCents, items);
-        orders.put(orderId, order);
-        if (idempotencyKey != null) {
-            idempotency.put(idempotencyKey, orderId);
+        try {
+            store.setStatus(orderId, status);
+        } catch (RuntimeException e) {
+            // same reason: the customer gets the true outcome; the stored order stays "pending" until corrected
+            log.error("order {} is {} but could not be stored as such: it is still pending in the order store", orderId, status, e);
         }
         meters.counter("orders_placed_total", "status", status).increment();
         events.publish(Map.of("type", "OrderPlaced", "orderId", orderId, "status", status, "totalCents", totalCents, "currency", "EUR"));
         return order;
+    }
+
+    private void abandon(String orderId) {
+        try {
+            store.abandon(orderId);
+        } catch (RuntimeException e) {
+            log.error("order {} failed and could not be stored as failed: it is still pending in the order store", orderId, e);
+        }
     }
 }

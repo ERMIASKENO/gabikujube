@@ -79,6 +79,20 @@
       <groupId>com.azure</groupId>
       <artifactId>azure-core-http-jdk-httpclient</artifactId>
     </dependency>
+    <!-- Orders in PostgreSQL: the driver and a connection pool, used directly
+         (JdbcOrderStore). Not spring-boot-starter-jdbc: its data source
+         auto-configuration refuses to start without a database, and the
+         service must also run without one (tests, docker compose).
+         Versions come from the Spring Boot parent. -->
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.zaxxer</groupId>
+      <artifactId>HikariCP</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
