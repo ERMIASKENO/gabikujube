@@ -1,9 +1,11 @@
+# Mesh-wide policies live in the root namespace of the AKS Istio add-on,
+# aks-istio-system (a self-installed Istio would use istio-system).
 # Mesh-wide mTLS: plaintext between pods is rejected everywhere.
 apiVersion: security.istio.io/v1
 kind: PeerAuthentication
 metadata:
   name: default
-  namespace: istio-system
+  namespace: aks-istio-system
 spec:
   mtls:
     mode: STRICT
@@ -23,7 +25,7 @@ apiVersion: telemetry.istio.io/v1
 kind: Telemetry
 metadata:
   name: mesh-default
-  namespace: istio-system
+  namespace: aks-istio-system
 spec:
   tracing:
     - providers:

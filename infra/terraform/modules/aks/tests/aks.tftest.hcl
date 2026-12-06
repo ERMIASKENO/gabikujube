@@ -1,6 +1,7 @@
 # `terraform test` with a mocked provider: runs in CI in seconds, no Azure
 # credentials, and catches regressions in the module's input handling.
 mock_provider "azurerm" {}
+mock_provider "azapi" {}
 
 variables {
   name                       = "shopsphere-test"
@@ -147,4 +148,26 @@ run "rejects_malformed_mesh_revision" {
   }
 
   expect_failures = [var.service_mesh]
+}
+
+run "gateway_api_is_opt_in" {
+  command = plan
+
+  assert {
+    condition     = length(azapi_update_resource.gateway_api) == 0
+    error_message = "The managed Gateway API must stay off unless gateway_api_enabled is set."
+  }
+}
+
+run "gateway_api_enabled" {
+  command = plan
+
+  variables {
+    gateway_api_enabled = true
+  }
+
+  assert {
+    condition     = length(azapi_update_resource.gateway_api) == 1
+    error_message = "gateway_api_enabled must add the managed Gateway API installation."
+  }
 }

@@ -6,6 +6,7 @@
 #    regular or spot) - add a map entry to add a pool
 #  * Container insights (managed identity) with its data collection rule
 #  * Istio-based service mesh add-on, revision-pinned for canary upgrades
+#  * optionally the AKS managed Gateway API CRDs (ingress for the add-on)
 #  * OIDC issuer + workload identity, KEDA, VPA, Azure Policy, image cleaner
 #  * patch auto-upgrade and node image auto-upgrade in maintenance windows
 locals {
@@ -238,6 +239,33 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 # What the portal and the CLI create behind the scenes when the monitoring
 # add-on uses managed-identity authentication: a data collection rule in the
 # region of the workspace, associated with the cluster.
+# Managed Gateway API CRDs. The azurerm provider has no argument for this
+# setting, so it is set on the existing cluster through the resource manager
+# API. Switching the variable off again does not uninstall the CRDs
+# (az aks update --disable-gateway-api does).
+resource "azapi_update_resource" "gateway_api" {
+  count = var.gateway_api_enabled ? 1 : 0
+
+  type        = "Microsoft.ContainerService/managedClusters@2026-08-02-preview"
+  resource_id = azurerm_kubernetes_cluster.this.id
+
+  # the provider's built-in schema may not know this API version yet
+  schema_validation_enabled = false
+
+  body = {
+    properties = {
+      ingressProfile = {
+        gatewayAPI = {
+          installation = "Standard"
+        }
+      }
+    }
+  }
+
+  # one cluster operation at a time
+  depends_on = [azurerm_kubernetes_cluster_node_pool.user]
+}
+
 resource "azurerm_monitor_data_collection_rule" "container_insights" {
   count = var.container_insights.enabled ? 1 : 0
 

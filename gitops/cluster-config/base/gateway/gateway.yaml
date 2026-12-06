@@ -1,4 +1,6 @@
-# Edge Gateway (Kubernetes Gateway API, implemented by Istio). Replaces the
+# Edge Gateway (Kubernetes Gateway API, implemented by the AKS Istio add-on;
+# the "istio" GatewayClass and the Gateway API CRDs are provided by AKS, see
+# Terraform aks.gateway_api_enabled). Replaces the
 # retired ingress-nginx pattern: typed routing, role separation (platform owns
 # the Gateway, app teams own HTTPRoutes), no annotation soup.
 #
@@ -14,6 +16,10 @@ metadata:
 spec:
   gatewayClassName: istio
   infrastructure:
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: shop-gateway-options
     annotations:
       service.beta.kubernetes.io/azure-load-balancer-internal: "true"
       service.beta.kubernetes.io/azure-load-balancer-ipv4: 10.0.15.250            # patched per env
@@ -38,36 +44,25 @@ spec:
             matchLabels:
               shopsphere.io/tier: apps
 ---
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
+# Sizing of the gateway that the add-on deploys for shop-gateway. The add-on
+# creates and owns the Deployment, Service, HorizontalPodAutoscaler and
+# PodDisruptionBudget (all named shop-gateway-istio); they are tuned through
+# this ConfigMap, never by creating objects with the same names. Only
+# allow-listed fields are accepted and minReplicas cannot go below 2:
+#   https://learn.microsoft.com/azure/aks/istio-gateway-api
+apiVersion: v1
+kind: ConfigMap
 metadata:
-  name: shop-gateway-istio
+  name: shop-gateway-options
   namespace: istio-ingress
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: shop-gateway-istio
-  minReplicas: 3
-  maxReplicas: 15
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 60
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: shop-gateway-istio
-  namespace: istio-ingress
-spec:
-  minAvailable: 2
-  selector:
-    matchLabels:
-      gateway.networking.k8s.io/gateway-name: shop-gateway
+data:
+  horizontalPodAutoscaler: |
+    spec:
+      minReplicas: 3
+      maxReplicas: 15
+  podDisruptionBudget: |
+    spec:
+      minAvailable: 2
 ---
 # Gateway pods may call into shop; nothing else may reach them except the LB
 apiVersion: networking.k8s.io/v1
@@ -83,6 +78,7 @@ spec:
   ingress:
     - ports:
         - { port: 443, protocol: TCP }
+        - { port: 15021, protocol: TCP }   # Azure load balancer health probe (gateway status port)
     - from:
         - namespaceSelector:
             matchLabels:

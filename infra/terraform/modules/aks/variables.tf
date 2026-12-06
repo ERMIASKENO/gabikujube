@@ -295,6 +295,12 @@ variable "service_mesh" {
   }
 }
 
+variable "gateway_api_enabled" {
+  description = "Install the AKS managed Gateway API CRDs (standard channel). Required for Gateway/HTTPRoute ingress with the Istio add-on; AKS upgrades the CRDs with the cluster. Same as: az aks update --enable-gateway-api"
+  type        = bool
+  default     = false
+}
+
 # -------------------------------------------------------------------- add-ons
 variable "addons" {
   type = object({

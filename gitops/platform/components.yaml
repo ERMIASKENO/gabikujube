@@ -4,11 +4,14 @@
 #
 # Versions verified against upstream release tags on 2026-11-26.
 # kyverno chart 3.10.x ships Kyverno v1.20.
-# wave: lower syncs first (CRDs/mesh before things that use them)
+# wave: lower syncs first (CRDs before things that use them)
+#
+# Istio is NOT in this list: the cluster runs the AKS-managed Istio add-on
+# (control plane in aks-istio-system, revision set in Terraform service_mesh),
+# and a self-installed Istio must never run next to it. The Gateway API CRDs
+# come from the AKS managed Gateway API installation for the same reason.
+# Mesh settings live in gitops/cluster-config/base/istio/.
 components:
-  - { name: istio-base,            namespace: istio-system,     repo: https://istio-release.storage.googleapis.com/charts, chart: base,                 version: 1.32.0,  wave: "-10" }
-  - { name: istio-cni,             namespace: istio-system,     repo: https://istio-release.storage.googleapis.com/charts, chart: cni,                  version: 1.32.0,  wave: "-9" }
-  - { name: istiod,                namespace: istio-system,     repo: https://istio-release.storage.googleapis.com/charts, chart: istiod,               version: 1.32.0,  wave: "-8" }
   - { name: cert-manager,          namespace: cert-manager,     repo: https://charts.jetstack.io,                          chart: cert-manager,         version: v1.21.3, wave: "-10" }
   - { name: external-secrets,      namespace: external-secrets, repo: https://charts.external-secrets.io,                  chart: external-secrets,     version: 2.15.0,  wave: "-10" }
   - { name: kyverno,               namespace: kyverno,          repo: https://kyverno.github.io/kyverno/,                  chart: kyverno,              version: 3.10.0,   wave: "-10" }

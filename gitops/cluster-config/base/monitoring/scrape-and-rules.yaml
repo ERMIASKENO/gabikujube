@@ -33,7 +33,7 @@ metadata:
     release: kube-prometheus-stack
 spec:
   namespaceSelector:
-    matchNames: ["istio-system"]
+    matchNames: ["aks-istio-system"]
   selector:
     matchLabels:
       app: istiod

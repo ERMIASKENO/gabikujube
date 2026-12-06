@@ -3,9 +3,11 @@
 # cluster is managed exclusively from Git:
 #   1. kubeconfig for the cluster (client certificate when the cluster uses
 #      local accounts, Entra ID sign-in through kubelogin otherwise)
-#   2. install Argo CD with our values (the only Helm install done by hand)
-#   3. apply the root app-of-apps for this environment
-#   4. wait until every Application is Synced + Healthy
+#   2. check that the cluster runs the Istio add-on revision gitops/ expects
+#      and has the managed Gateway API CRDs
+#   3. install Argo CD with our values (the only Helm install done by hand)
+#   4. apply the root app-of-apps for this environment
+#   5. wait until every Application is Synced + Healthy
 #
 # Usage: bootstrap-cluster.sh --env dev --resource-group rg-shopsphere-dev --cluster aks-shopsphere-dev
 set -euo pipefail
@@ -38,6 +40,24 @@ if kubectl config view --minify -o jsonpath='{.users[0].user.exec.command}' | gr
   require_cmd kubelogin
   kubelogin convert-kubeconfig -l azurecli      # non-interactive: reuse the az login session
 fi
+
+# The GitOps layer is written for the AKS-managed Istio add-on. Stop here, before
+# anything is installed, if the cluster does not offer what it expects.
+log_info "checking the service mesh add-on and the Gateway API"
+mesh_mode="$(az aks show --resource-group "${RG}" --name "${CLUSTER}" --query 'serviceMeshProfile.mode' -o tsv)"
+[[ "${mesh_mode}" == "Istio" ]] || die "the Istio add-on is not enabled on ${CLUSTER} (service_mesh in infra/terraform)"
+mesh_revisions="$(az aks show --resource-group "${RG}" --name "${CLUSTER}" --query 'serviceMeshProfile.istio.revisions[]' -o tsv)"
+wanted_revision="$(grep -o 'istio.io/rev: *asm-[0-9][0-9]*-[0-9][0-9]*' "${ROOT}/gitops/cluster-config/base/namespaces.yaml" | grep -o 'asm-[0-9][0-9]*-[0-9][0-9]*' | sort -u | head -n 1 || true)"
+[[ -n "${wanted_revision}" ]] || die "no istio.io/rev label found in gitops/cluster-config/base/namespaces.yaml"
+grep -qxF "${wanted_revision}" <<<"${mesh_revisions}" ||
+  die "gitops/ expects mesh revision ${wanted_revision}, the cluster runs: $(tr '\n' ' ' <<<"${mesh_revisions}")"
+if kubectl get namespace istio-system >/dev/null 2>&1; then
+  die "namespace istio-system exists: a self-installed Istio must not run next to the add-on"
+fi
+kubectl get crd gateways.gateway.networking.k8s.io httproutes.gateway.networking.k8s.io >/dev/null 2>&1 ||
+  die "Gateway API CRDs are missing: set aks.gateway_api_enabled = true and apply the aks component (or: az aks update -g ${RG} -n ${CLUSTER} --enable-gateway-api)"
+kubectl get gatewayclass istio >/dev/null 2>&1 ||
+  die "GatewayClass istio is missing: the add-on creates it a few minutes after the Gateway API CRDs are installed; try again shortly"
 
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
