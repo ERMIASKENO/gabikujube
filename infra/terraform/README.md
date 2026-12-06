@@ -236,6 +236,22 @@ dev has no DNS zone and no Front Door, so it differs from staging and prod:
 To limit who can reach the dev shop, set `public_ingress.source` to your own address
 range instead of `Internet` and apply the `network` component.
 
+dev also runs a smaller set of add-ons: `exclude.dev` in
+`gitops/platform/components.yaml` leaves out Loki (pod logs are in Container
+insights) and the GitHub runner controller, and `gitops/envs/dev/platform/` sizes the
+rest down. Grafana is reached with a port-forward and the admin password from the
+Secret `monitoring/grafana-admin`.
+
+### Order for dev, from an empty registry to a running shop
+
+1. Publish the images: Actions > `images` > Run workflow (`services` = `all`), then
+   open and merge the pull request it links (new tags and digests in
+   `gitops/envs/dev/apps`).
+2. Signing key of the user service:
+   `bash scripts/ops/rotate-jwt-key.sh --vault kv-shopspheredev`
+3. `bash scripts/bootstrap/argocd-sso.sh`
+4. `bash scripts/bootstrap/bootstrap-cluster.sh --env dev --resource-group rg-shopsphere-dev --cluster aks-shopsphere-dev`
+
 Minor upgrade of the mesh (canary), in this order: add the ConfigMap for the new
 revision in `mesh-config.yaml`; add the new revision to `service_mesh.revisions` and
 apply; change the namespace label and restart the workloads; remove the old revision

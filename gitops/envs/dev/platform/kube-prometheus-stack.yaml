@@ -1,4 +1,25 @@
+# dev: one replica of everything, no paging, no Entra ID sign-in for Grafana.
 prometheus:
   prometheusSpec:
     replicas: 1
     retention: 3d
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1
+  # Alerts are visible in Alertmanager and Grafana but notify nobody: the
+  # Teams relay and the PagerDuty key of the base values are not set up in dev.
+  config:
+    route:
+      receiver: "null"
+      routes: []
+    receivers:
+      - name: "null"
+grafana:
+  replicas: 1
+  # Sign in as admin; the password is in the Secret monitoring/grafana-admin,
+  # which scripts/bootstrap/bootstrap-cluster.sh creates:
+  #   kubectl get secret grafana-admin -n monitoring -o jsonpath='{.data.admin-password}' | base64 -d
+  #   kubectl port-forward svc/kube-prometheus-stack-grafana -n monitoring 3000:80
+  grafana.ini:
+    auth.azuread:
+      enabled: false

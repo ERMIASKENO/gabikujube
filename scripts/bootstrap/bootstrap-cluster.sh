@@ -60,7 +60,23 @@ kubectl get crd gateways.gateway.networking.k8s.io httproutes.gateway.networking
 kubectl get gatewayclass istio >/dev/null 2>&1 ||
   die "GatewayClass istio is missing: the add-on creates it a few minutes after the Gateway API CRDs are installed; try again shortly"
 
+# Nothing can start while the environment still names the placeholder images.
+if grep -lq 'sha256:0\{64\}' "${ROOT}"/gitops/envs/"${ENV_NAME}"/apps/*.yaml; then
+  die "gitops/envs/${ENV_NAME}/apps still holds placeholder image digests: run the images workflow (Actions > images) and merge the pull request it prepares"
+fi
+
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+
+# Grafana takes its admin account from this Secret (kube-prometheus-stack values).
+# Created once with a random password that is never printed:
+#   kubectl get secret grafana-admin -n monitoring -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+if ! kubectl get secret grafana-admin -n monitoring >/dev/null 2>&1; then
+  log_info "creating the Grafana admin secret"
+  head -c 24 /dev/urandom | base64 | tr -d '\n' |
+    kubectl create secret generic grafana-admin -n monitoring \
+      --from-literal=admin-user=admin --from-file=admin-password=/dev/stdin
+fi
 
 # argocd-values.yaml is the baseline; argocd-values-<env>.yaml, when present,
 # overrides it for one environment (sizing, sign-in).
