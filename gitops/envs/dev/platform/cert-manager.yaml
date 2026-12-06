@@ -1,7 +1,14 @@
-# dev issues a self-signed certificate (gitops/cluster-config/overlays/dev), so
-# cert-manager needs no Azure identity here. With a real DNS zone: set
-# public_dns_zone_id in Terraform and put the cert-manager client ID from
+# dev gets its certificate from Let's Encrypt over HTTP-01 through the shop
+# gateway (gitops/cluster-config/overlays/dev/letsencrypt-http01.yaml), so
+# cert-manager needs no Azure identity here, but it has to be allowed to
+# create Gateway API routes. With a real DNS zone: set public_dns_zone_id in
+# Terraform and put the cert-manager client ID from
 # `terraform output workload_client_ids` in serviceAccount.annotations.
 replicaCount: 1
 podLabels:
   azure.workload.identity/use: "false"
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  gatewayAPI:
+    enabled: true

@@ -1,0 +1,43 @@
+# dev only: a certificate that browsers trust, without a DNS zone of our own.
+#
+# Let's Encrypt issues a certificate for a name once it has seen that the
+# name leads to us (HTTP-01): it fetches
+#   http://<name>/.well-known/acme-challenge/<token>
+# over port 80 and expects the token cert-manager was given. For the minute
+# that takes, cert-manager starts a small pod and Service in istio-ingress and
+# attaches an HTTPRoute for exactly that path to the "http" listener of the
+# shop gateway; all three are removed afterwards. The same happens at every
+# renewal (cert-manager renews by itself, well before the expiry date), so
+# port 80 has to stay reachable from the internet:
+#   - the "http" listener and the NetworkPolicy port (kustomization.yaml)
+#   - public_ingress.ports = [80, 443] in infra/terraform (envs/dev.tfvars)
+#   - config.gatewayAPI.enabled for cert-manager
+#     (gitops/envs/dev/platform/cert-manager.yaml)
+#
+# No e-mail address is registered with the account (it is optional).
+# By using this issuer you accept the Let's Encrypt Subscriber Agreement.
+#
+# A failed attempt is retried after an hour at the earliest. To retry at once
+# after fixing the cause:
+#   kubectl delete certificate shop-tls -n istio-ingress
+# Argo CD recreates the Certificate and cert-manager starts over; the gateway
+# keeps serving the certificate it has until the new one is there.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-http01
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-http01-account
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            serviceType: ClusterIP
+            parentRefs:
+              - group: gateway.networking.k8s.io
+                kind: Gateway
+                name: shop-gateway
+                namespace: istio-ingress
+                sectionName: http

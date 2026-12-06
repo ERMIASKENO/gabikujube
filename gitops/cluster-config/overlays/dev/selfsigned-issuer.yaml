@@ -1,6 +1,7 @@
 # dev only: certificates signed by cert-manager itself. Browsers show a
-# warning for them; replace with the letsencrypt issuer of the base once the
-# environment has a real DNS zone.
+# warning for them. Kept as the fallback for the Let's Encrypt issuer of
+# letsencrypt-http01.yaml: point the shop-tls Certificate at it in
+# kustomization.yaml (issuerRef) when port 80 cannot be open to the internet.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
