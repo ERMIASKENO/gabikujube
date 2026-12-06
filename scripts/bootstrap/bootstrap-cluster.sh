@@ -8,7 +8,8 @@
 #   3. install Argo CD with our values (the only Helm install done by hand);
 #      single sign-on needs scripts/bootstrap/argocd-sso.sh to have run first
 #   4. apply the root app-of-apps for this environment
-#   5. wait until every Application is Synced + Healthy
+#   5. wait until every Application is Synced + Healthy, reporting what is
+#      still pending; safe to run again at any time
 #
 # The cluster is looked up in the subscription that
 # infra/terraform/stacks/platform/envs/<env>.tfvars pins, not in whatever
@@ -118,11 +119,38 @@ log_info "applying root app-of-apps for ${ENV_NAME}"
 kubectl apply -f "${ROOT}/gitops/bootstrap/root-${ENV_NAME}.yaml"
 
 deadline=$(( $(date +%s) + TIMEOUT_MIN * 60 ))
+read_failures=0
+last_report=""
 while true; do
-  apps="$(kubectl get applications.argoproj.io -n argocd -o json)"
+  # A dropped connection or a rejected request must not end a long wait: the
+  # reconciliation runs in the cluster and carries on without this script.
+  if ! apps="$(kubectl get applications.argoproj.io -n argocd -o json)"; then
+    read_failures=$(( read_failures + 1 ))
+    if (( read_failures >= 15 )); then
+      die "the cluster refused ${read_failures} status reads in a row; run this script again (it fetches new credentials and carries on where the cluster is)"
+    fi
+    log_warn "could not read the applications (${read_failures}/15), trying again"
+    sleep 20
+    continue
+  fi
+  read_failures=0
   total="$(jq '.items | length' <<<"${apps}")"
   ready="$(jq '[.items[] | select(.status.sync.status=="Synced" and .status.health.status=="Healthy")] | length' <<<"${apps}")"
   log_info "applications healthy: ${ready}/${total}"
+  # say what is still pending, and why, whenever that changes
+  report="$(jq -r '
+    .items[]
+    | select(.status.sync.status != "Synced" or .status.health.status != "Healthy")
+    | "  \(.metadata.name): \(.status.sync.status // "no status yet")/\(.status.health.status // "-")"
+      + (if .status.operationState.phase == "Running" or .status.operationState.phase == "Failed" or .status.operationState.phase == "Error"
+         then " | " + ((.status.operationState.message // "")[0:200]) else "" end)
+      + (if ((.status.conditions // []) | length) > 0
+         then " | " + ((.status.conditions[0].message // "")[0:200]) else "" end)
+    ' <<<"${apps}" 2>/dev/null || true)"
+  if [[ -n "${report}" && "${report}" != "${last_report}" ]]; then
+    printf '%s\n' "${report}" >&2
+    last_report="${report}"
+  fi
   if (( total > 1 && ready == total )); then
     break
   fi

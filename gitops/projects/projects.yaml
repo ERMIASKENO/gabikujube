@@ -4,6 +4,10 @@ kind: AppProject
 metadata:
   name: platform
   namespace: argocd
+  annotations:
+    # before the ApplicationSets (wave -10 and later): they refuse to generate
+    # Applications for a project that does not exist yet
+    argocd.argoproj.io/sync-wave: "-20"
 spec:
   description: Cluster add-ons owned by the platform team
   sourceRepos:
@@ -28,6 +32,10 @@ kind: AppProject
 metadata:
   name: shop
   namespace: argocd
+  annotations:
+    # before the ApplicationSets (wave -10 and later): they refuse to generate
+    # Applications for a project that does not exist yet
+    argocd.argoproj.io/sync-wave: "-20"
 spec:
   description: ShopSphere microservices
   sourceRepos:
