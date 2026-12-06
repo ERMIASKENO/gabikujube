@@ -105,12 +105,17 @@ secret_version = 2
 
 ci_principal_id = ""
 
-# dev publishes the shop gateway directly on a public address (self-signed
-# certificate, no Front Door): https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
-# This opens HTTPS on the node subnet. To limit who can reach it, set
-# source to your own range, e.g. source = "203.0.113.0/24".
+# dev publishes the shop gateway directly on a public address (no Front Door):
+# https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
+# This opens HTTPS (443) on the node subnet, and HTTP (80) for one purpose:
+# Let's Encrypt checks over port 80 that the name belongs to this gateway
+# before it issues or renews the certificate (HTTP-01, see
+# gitops/cluster-config/overlays/dev). The gateway serves nothing else there.
+# To limit who can reach the shop, set source to your own range, e.g.
+# source = "203.0.113.0/24"; Let's Encrypt then cannot reach port 80 either
+# and the certificate goes back to self-signed (dev overlay, issuerRef).
 public_ingress = {
-  ports  = [443]
+  ports  = [80, 443]
   source = "Internet"
 }
 
