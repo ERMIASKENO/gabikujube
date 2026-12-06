@@ -72,6 +72,13 @@ patches:
       - op: replace
         path: /spec/provider/azurekv/vaultUrl
         value: https://kv-shopspheredev.vault.azure.net
+  # dev runs Service Bus in the Standard tier (servicebus_premium = false in
+  # infra/terraform envs/dev.tfvars): it has no private endpoint, so order and
+  # notification reach it on its public address, port 5671 (AMQP over TLS).
+  # The base allows that port towards the private endpoint subnets only; here
+  # it is added to the internet rule. Without it the connection is dropped
+  # silently and an order waits on its event until the gateway gives up.
+  # The mesh still limits the port to *.servicebus.windows.net (istio/egress.yaml).
   - target: { kind: NetworkPolicy, name: allow-azure-paas }
     patch: |-
       - op: replace
@@ -80,6 +87,9 @@ patches:
       - op: replace
         path: /spec/egress/0/to/1/ipBlock/cidr
         value: 10.10.18.0/24
+      - op: add
+        path: /spec/egress/1/ports/-
+        value: { port: 5671, protocol: TCP }
   - target: { kind: Telemetry, name: mesh-default }
     patch: |-
       - op: replace
