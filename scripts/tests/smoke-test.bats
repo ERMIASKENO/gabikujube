@@ -9,17 +9,40 @@ setup() {
   : > "${STUB_LOG}"
   cat > "${BATS_TEST_TMPDIR}/bin/curl" <<'EOF'
 #!/usr/bin/env bash
+# Answers by URL (the last argument). Called with "-o <file>" it behaves like
+# "curl -o <file> -w '%{http_code}'": the answer goes to the file, the HTTP
+# status to stdout. Orders are accepted only with the token the login returns.
 echo "$*" >> "${STUB_LOG}"
+out="" signed_in=false previous=""
+for arg in "$@"; do
+  [[ "${previous}" == "-o" ]] && out="${arg}"
+  [[ "${arg}" == "authorization: Bearer stub-token" ]] && signed_in=true
+  previous="${arg}"
+done
+code=200
 case "${!#}" in
-  */api/products) echo '[{"id":"sku-1001"}]' ;;
-  */api/cart/*/items) echo '{}' ;;
+  */api/products) body='[{"id":"sku-1001"}]' ;;
+  */api/cart/*/items) body='{}' ;;
   */api/cart/*)
     [[ "${STUB_CART:-}" != broken ]] || exit 22
-    echo '{"items":[{"productId":"sku-1001","quantity":1}]}' ;;
-  */api/recommendations*) echo '{"recommendations":["sku-1002"]}' ;;
-  */api/orders) printf '403' ;;
-  *) echo '{}' ;;
+    body='{"items":[{"productId":"sku-1001","quantity":1}]}' ;;
+  */api/recommendations*) body='{"recommendations":["sku-1002"]}' ;;
+  */api/users/register) code=201 body='{"id":"u-1"}' ;;
+  */api/users/login) body="${STUB_LOGIN_BODY:-{\"accessToken\":\"stub-token\"\}}" ;;
+  */api/orders)
+    if [[ "${signed_in}" == true ]]; then
+      code="${STUB_ORDER_CODE:-201}" body="${STUB_ORDER_BODY:-{\"orderId\":\"ord_1\",\"status\":\"paid\"\}}"
+    else
+      code=403 body='RBAC: access denied'
+    fi ;;
+  *) body='{}' ;;
 esac
+if [[ -n "${out}" ]]; then
+  printf '%s' "${body}" > "${out}"
+  printf '%s' "${code}"
+else
+  echo "${body}"
+fi
 EOF
   printf '#!/usr/bin/env bash\nexit 0\n' > "${BATS_TEST_TMPDIR}/bin/sleep"
   chmod +x "${BATS_TEST_TMPDIR}"/bin/*
@@ -63,4 +86,50 @@ refute_option() {
   [[ "${output}" == *"FAIL cart add + read"* ]]
   [[ "${output}" == *"PASS catalog returns products"* ]]
   [[ "${output}" == *"1 smoke check(s) failed against https://shop.test"* ]]
+}
+
+@test "smoke-test places no order unless asked to" {
+  smoke --base-url https://shop.test
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"signed-in checkout"* ]]
+  refute_option '/api/users/'
+  refute_option 'authorization:'
+  [ "$(grep -c -F -- 'https://shop.test/api/orders' "${STUB_LOG}")" -eq 1 ]
+}
+
+@test "smoke-test --checkout signs in and orders with the access token" {
+  smoke --base-url https://shop.test --checkout
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PASS signed-in checkout"* ]]
+  [[ "${output}" == *"all smoke checks passed against https://shop.test"* ]]
+  grep -q -F -- 'https://shop.test/api/users/register' "${STUB_LOG}"
+  grep -q -F -- 'https://shop.test/api/users/login' "${STUB_LOG}"
+  grep -q -E -- '-H authorization: Bearer stub-token --data \{"userId":"smoke-[0-9-]+-buyer","country":"PL","cardToken":"tok_visa"\} https://shop.test/api/orders$' "${STUB_LOG}"
+  # neither the token nor the password of the throwaway account is printed
+  [[ "${output}" != *"stub-token"* ]]
+  [[ "${output}" != *"password"* ]]
+}
+
+@test "smoke-test --checkout says which step refused, with status and answer" {
+  STUB_ORDER_CODE=409 STUB_ORDER_BODY='{"error":"downstream: Conflict"}' smoke --base-url https://shop.test --checkout
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL signed-in checkout at: place the order with the access token"* ]]
+  [[ "${output}" == *'HTTP 409: {"error":"downstream: Conflict"}'* ]]
+  [[ "${output}" == *"PASS orders rejected without JWT"* ]]
+  [[ "${output}" == *"1 smoke check(s) failed against https://shop.test"* ]]
+}
+
+@test "smoke-test --checkout reports an order that was not paid" {
+  STUB_ORDER_BODY='{"orderId":"ord_1","status":"payment_declined"}' smoke --base-url https://shop.test --checkout
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL signed-in checkout at: read the order (expected status: paid)"* ]]
+  [[ "${output}" == *'"status":"payment_declined"'* ]]
+}
+
+@test "smoke-test --checkout never prints the answer of the sign-in" {
+  STUB_LOGIN_BODY='{"token":"stub-token"}' smoke --base-url https://shop.test --checkout
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL signed-in checkout at: sign in (user service)"* ]]
+  [[ "${output}" != *"stub-token"* ]]
+  refute_option 'authorization:'
 }

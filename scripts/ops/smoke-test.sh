@@ -2,10 +2,17 @@
 # End-to-end smoke test through the real edge (Front Door -> Istio -> services).
 # Used by post-deploy.yml and by humans after an incident.
 #
-# Usage: smoke-test.sh --base-url https://shop.example.com [--timeout 10] [--insecure]
+# Usage: smoke-test.sh --base-url https://shop.example.com [--timeout 10] [--insecure] [--checkout]
 #   --insecure  accept a certificate that no public authority signed. For an
 #               environment published with a self-signed certificate (dev):
 #               the connection is still encrypted, the server is not verified.
+#   --checkout  also place one order the way a shopper does: create a
+#               throwaway account, sign in, fill a cart and check out with
+#               the access token. Off by default because it leaves traces:
+#               the account stays in the user service and one unit of
+#               sku-1001 leaves the stock. The payment service is a
+#               simulator, nothing is charged. When the order is not
+#               accepted, the HTTP status and the answer are printed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,12 +20,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${ROOT}/scripts/lib/common.sh"
 require_cmd curl jq
 
-BASE="" TIMEOUT=10 INSECURE=false
+BASE="" TIMEOUT=10 INSECURE=false CHECKOUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base-url) BASE="${2%/}"; shift ;;
     --timeout) TIMEOUT="$2"; shift ;;
     --insecure) INSECURE=true ;;
+    --checkout) CHECKOUT=true ;;
     *) die "unknown argument $1" ;;
   esac
   shift
@@ -67,6 +75,52 @@ check "cart add + read"              cart_round_trip
 check "recommendations"              recommendations
 check "jwks published"               http GET /.well-known/jwks.json
 check "orders rejected without JWT"  orders_require_auth
+
+# Sign-in and order, step by step. Every step leaves its HTTP status (and the
+# order its answer) behind, so a failure names the service that refused.
+buyer="${user}-buyer"
+checkout_step="" checkout_code="" checkout_answer=""
+
+status_of() { # method path [json-body] [header] -> checkout_code; the answer goes to ${checkout_answer}
+  checkout_code="$(curl -sS -o "${checkout_answer}" -w '%{http_code}' "${curl_opts[@]}" -X "$1" \
+    -H 'content-type: application/json' ${4:+-H "$4"} ${3:+--data "$3"} "${BASE}$2")" || checkout_code="000"
+}
+
+signed_in_checkout() {
+  local email="${buyer}@smoke.invalid" password="smoke-${user}-${RANDOM}${RANDOM}" token
+  checkout_step="create an account (user service)"
+  status_of POST /api/users/register "{\"email\":\"${email}\",\"password\":\"${password}\",\"name\":\"smoke test\"}"
+  [[ "${checkout_code}" == "201" ]] || return 1
+  checkout_step="sign in (user service)"
+  status_of POST /api/users/login "{\"email\":\"${email}\",\"password\":\"${password}\"}"
+  [[ "${checkout_code}" == "200" ]] || return 1
+  token="$(jq -er '.accessToken' "${checkout_answer}" 2>/dev/null)" || token=""
+  # this answer holds the access token: it must never reach the log
+  echo '(the sign-in answer is not shown; it had no accessToken)' > "${checkout_answer}"
+  [[ -n "${token}" ]] || return 1
+  checkout_step="fill the cart (cart service)"
+  status_of POST "/api/cart/${buyer}/items" '{"productId":"sku-1001","quantity":1}'
+  [[ "${checkout_code}" == 2* ]] || return 1
+  checkout_step="place the order with the access token (gateway, then order service)"
+  status_of POST /api/orders "{\"userId\":\"${buyer}\",\"country\":\"PL\",\"cardToken\":\"tok_visa\"}" "authorization: Bearer ${token}"
+  [[ "${checkout_code}" == "201" ]] || return 1
+  checkout_step="read the order (expected status: paid)"
+  jq -e '.status == "paid"' "${checkout_answer}" >/dev/null
+}
+
+if [[ "${CHECKOUT}" == true ]]; then
+  checkout_answer="$(mktemp)"
+  trap 'rm -f "${checkout_answer}"' EXIT
+  # one attempt: a repeated order would take more stock
+  if signed_in_checkout; then
+    log_info "PASS signed-in checkout"
+  else
+    log_error "FAIL signed-in checkout at: ${checkout_step}"
+    log_error "     HTTP ${checkout_code}: $(head -c 400 "${checkout_answer}" | tr -d '\r\n')"
+    failures=$((failures + 1))
+  fi
+  http DELETE "/api/cart/${buyer}" >/dev/null 2>&1 || true
+fi
 
 http DELETE "/api/cart/${user}" >/dev/null 2>&1 || true
 
