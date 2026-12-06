@@ -25,3 +25,9 @@ components:
 dev_only:
   - { name: arc-controller,        namespace: arc-systems,      repo: ghcr.io/actions/actions-runner-controller-charts,    chart: gha-runner-scale-set-controller, version: 0.15.1, wave: "-3" }
   - { name: arc-runners,           namespace: arc-runners,      repo: ghcr.io/actions/actions-runner-controller-charts,    chart: gha-runner-scale-set,            version: 0.15.1, wave: "-2" }
+# Add-ons an environment leaves out, by name.
+#   dev: loki needs a storage account and an identity that dev does not have
+#        (pod logs are in Container insights); the runner controller and the
+#        runners need a GitHub App secret (arc-github-app) that is not set up.
+exclude:
+  dev: [loki, arc-controller, arc-runners]

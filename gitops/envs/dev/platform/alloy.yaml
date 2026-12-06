@@ -1,0 +1,18 @@
+# dev has no Loki (gitops/platform/components.yaml, exclude.dev): Alloy only
+# receives traces from the mesh and forwards them to Tempo. Pod logs are in
+# Container insights (Log Analytics workspace of the environment).
+alloy:
+  mounts:
+    varlog: false
+  configMap:
+    content: |
+      otelcol.receiver.otlp "default" {
+        grpc { endpoint = "0.0.0.0:4317" }
+        output { traces = [otelcol.exporter.otlp.tempo.input] }
+      }
+      otelcol.exporter.otlp "tempo" {
+        client {
+          endpoint = "tempo.monitoring.svc:4317"
+          tls { insecure = true }
+        }
+      }

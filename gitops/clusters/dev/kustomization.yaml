@@ -6,3 +6,9 @@ resources:
   - platform.yaml
   - cluster-config.yaml
   - apps.yaml
+# the weekend change freeze of the shop project applies to prod only
+patches:
+  - target: { kind: AppProject, name: shop }
+    patch: |-
+      - op: remove
+        path: /spec/syncWindows
