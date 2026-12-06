@@ -1,0 +1,165 @@
+# Build and publish service images to the dev registry on request. Manual runs only.
+#
+#   services   "all", or a comma-separated list, e.g. "cart,frontend"
+#
+# Each image goes through the same build as CI (.github/workflows/_build-service.yml):
+# unit tests, vulnerability scan, push by digest, keyless signature, provenance.
+# The registry is the one named in gitops/envs/dev/apps/<service>.yaml.
+#
+# Nothing is deployed by this workflow. It writes the new tags and digests into
+# gitops/envs/dev/apps/ on a branch named deploy/dev-images-<run id> and links
+# the pull request to open; Argo CD rolls the services out once that is merged.
+# Staging and prod never build: they receive the same digests through
+# .github/workflows/promote.yml.
+#
+# Identity: the build runs in the GitHub environment "dev" and signs in with
+# the same values as terraform-deploy.yml (AZURE_CLIENT_ID, TENANT_ID, SUB_ID).
+# That identity must be allowed to push to the registry (Contributor on the
+# subscription is enough; AcrPush on the registry is the narrow alternative,
+# see ci_principal_id in infra/terraform).
+name: images
+
+run-name: "publish to dev: ${{ inputs.services }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      services:
+        description: '"all" or a list: cart,frontend,inventory,notification,order,payment,product-catalog,recommendation,shipping,user'
+        type: string
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-dev
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.select.outputs.services }}
+      registry: ${{ steps.select.outputs.registry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: select
+        name: Check the request
+        env:
+          SERVICES: ${{ inputs.services }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          requested="${SERVICES// /}"
+          [[ "${requested}" =~ ^[a-z0-9,-]+$ ]] ||
+            fail "services may only contain service names separated by commas: '${SERVICES}'"
+          all="$(find apps -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)"
+          if [[ "${requested}" == "all" ]]; then
+            wanted="${all}"
+          else
+            wanted="$(tr ',' '\n' <<<"${requested}" | sed '/^$/d' | sort -u)"
+          fi
+          registries=""
+          while read -r service; do
+            grep -qxF "${service}" <<<"${all}" ||
+              fail "unknown service '${service}'. Valid: all $(tr '\n' ' ' <<<"${all}")"
+            repository="$(sed -nE 's/^[[:space:]]+repository:[[:space:]]*([^[:space:]]+).*/\1/p' "gitops/envs/dev/apps/${service}.yaml" | head -n 1)"
+            [[ -n "${repository}" ]] || fail "no image.repository in gitops/envs/dev/apps/${service}.yaml"
+            registries+="${repository%%/*}"$'\n'
+          done <<<"${wanted}"
+          registry="$(sort -u <<<"${registries}" | sed '/^$/d')"
+          [[ "$(wc -l <<<"${registry}")" -eq 1 && "${registry}" =~ ^[a-z0-9]+\.azurecr\.io$ ]] ||
+            fail "expected one *.azurecr.io registry in gitops/envs/dev/apps, found: $(tr '\n' ' ' <<<"${registry}")"
+          echo "services=$(jq -cR 'select(length>0)' <<<"${wanted}" | jq -cs .)" >>"${GITHUB_OUTPUT}"
+          echo "registry=${registry}" >>"${GITHUB_OUTPUT}"
+          {
+            echo "## publish to dev"
+            echo "- registry: \`${registry}\`"
+            echo "- services: \`$(tr '\n' ' ' <<<"${wanted}")\`"
+          } >>"${GITHUB_STEP_SUMMARY}"
+
+  build:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.select.outputs.services) }}
+    uses: ./.github/workflows/_build-service.yml
+    with:
+      service: ${{ matrix.service }}
+      push: true
+      environment: dev
+      registry: ${{ needs.select.outputs.registry }}
+    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write          # OIDC -> Azure (registry push) and Sigstore (keyless signing)
+      attestations: write      # SLSA build provenance
+      security-events: write   # Trivy SARIF -> code scanning
+      packages: read
+
+  # Records what was published, also when only some of the builds succeeded.
+  record:
+    needs: [select, build]
+    if: always() && needs.select.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write          # pushes the branch with the new tags and digests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Write tags and digests to gitops/envs/dev/apps
+        env:
+          BRANCH: deploy/dev-images-${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMPARE_URL: ${{ github.server_url }}/${{ github.repository }}/compare/main...deploy/dev-images-${{ github.run_id }}?expand=1
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          shopt -s nullglob
+          files=(digests/*.json)
+          (( ${#files[@]} > 0 )) || fail "No image was published: see the build jobs of this run."
+          table=""
+          for file in "${files[@]}"; do
+            service="$(jq -r .service "${file}")"
+            digest="$(jq -r .digest "${file}")"
+            tag="$(jq -r .tag "${file}")"
+            [[ "${service}" =~ ^[a-z0-9-]+$ && "${digest}" =~ ^sha256:[a-f0-9]{64}$ && "${tag}" =~ ^[a-f0-9]{7,40}$ ]] ||
+              fail "unexpected content in ${file}"
+            values="gitops/envs/dev/apps/${service}.yaml"
+            [[ -f "${values}" ]] || fail "no ${values}"
+            # quoted on purpose: an all-digit tag must stay a string
+            sed -i -E "s|^(  tag:).*|\1 \"${tag}\"|; s|^(  digest:).*|\1 \"${digest}\"|" "${values}"
+            grep -qF "digest: \"${digest}\"" "${values}" || fail "could not write the digest into ${values}"
+            table+="| ${service} | \`${tag}\` | \`${digest}\` |"$'\n'
+          done
+          rm -rf digests
+          {
+            echo "## Published to dev"
+            echo "| service | tag | digest |"
+            echo "|---|---|---|"
+            echo -n "${table}"
+            echo
+          } >>"${GITHUB_STEP_SUMMARY}"
+          if git diff --quiet; then
+            echo "gitops/envs/dev/apps already names these images; nothing to change." >>"${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${BRANCH}"
+          git commit -am "deploy(dev): images from run ${GITHUB_RUN_ID}" -m "Published by ${RUN_URL}"
+          git push origin "${BRANCH}"
+          {
+            echo "Branch \`${BRANCH}\` holds the new tags and digests."
+            echo "Open the pull request: ${COMPARE_URL}"
+            echo "Argo CD deploys the images once it is merged."
+          } >>"${GITHUB_STEP_SUMMARY}"
