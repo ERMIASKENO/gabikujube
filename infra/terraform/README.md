@@ -185,36 +185,48 @@ state contains the credential. Keep the state storage private (it is: Entra-only
 no public access) and restrict `aks.api_authorized_ip_ranges`. Switching to
 `entra_azure_rbac` later is a one-line change plus `admin_group_object_ids`.
 
-## Istio add-on and the GitOps layer: decide before bootstrapping the shop
+## Istio add-on and the GitOps layer
 
-The cluster is created with the **AKS-managed Istio add-on**. The GitOps layer in
-`gitops/` was written for a **self-installed Istio** (charts `istio-base`,
-`istio-cni` and `istiod` in `gitops/platform/components.yaml`). The two must not run
-together, so before `scripts/bootstrap/bootstrap-cluster.sh` one of them has to go:
+The cluster runs the **AKS-managed Istio add-on** and `gitops/` is written for it.
+A self-installed Istio must never run next to the add-on, so `gitops/` installs no
+Istio charts and no Gateway API CRDs. What lives where:
 
-**Keep the add-on (what the cluster is built for)** and adapt `gitops/`:
+| Concern | Where |
+| --- | --- |
+| Control plane (istiod, Istio CNI), revision | Terraform `service_mesh` (namespace `aks-istio-system`) |
+| Gateway API CRDs | Terraform `aks.gateway_api_enabled` (AKS managed Gateway API) |
+| Mesh settings (access logs, tracing provider, `REGISTRY_ONLY` egress) | `gitops/cluster-config/base/istio/mesh-config.yaml`, ConfigMap `istio-shared-configmap-<revision>` |
+| Mesh-wide mTLS, telemetry, external hosts | `gitops/cluster-config/base/istio/`, namespace `aks-istio-system` |
+| Sidecar injection | namespace label `istio.io/rev: <revision>` in `gitops/cluster-config/base/namespaces.yaml` |
+| Edge gateway | `Gateway` `shop-gateway` (class `istio`); the add-on deploys and owns its Deployment, Service, HPA and PodDisruptionBudget, sized through the ConfigMap `shop-gateway-options` |
+| JWT check at the edge | istiod fetches the user service's public keys: `gitops/cluster-config/base/istio/jwks-access.yaml` |
 
-- remove `istio-base`, `istio-cni`, `istiod` from `gitops/platform/components.yaml`
-  and the `gateway-api-crds` application from `scripts/ops/render-cluster-apps.sh`,
-  then re-render; enable the managed Gateway API CRDs on the cluster instead
-  (`az aks update --enable-gateway-api`)
-- namespaces: replace `istio-injection: enabled` with `istio.io/rev: asm-1-31`
-- move mesh-wide resources (`PeerAuthentication`, `Telemetry`, `ServiceEntry`, the
-  istiod `ServiceMonitor`, the `allow-mesh` network policy peer) from `istio-system`
-  to `aks-istio-system`
-- mesh settings now in `gitops/platform/values/istiod.yaml` go into a ConfigMap
-  `istio-shared-configmap-asm-1-31` in `aks-istio-system` (only the fields the add-on allows)
-- the add-on creates the gateway's HPA and PodDisruptionBudget itself (minimum two
-  replicas): drop the ones in `gitops/cluster-config/base/gateway/gateway.yaml`
-- two things have no direct equivalent and need a design decision: the add-on's
-  Istio CNI is a preview feature, so the `restricted` Pod Security level on the
-  `shop` namespace conflicts with sidecar injection; and
-  `PILOT_JWT_ENABLE_REMOTE_JWKS` (the gateway fetching the JWKS through the mesh)
-  is an istiod environment variable, while the add-on documents only MeshConfig
-  as configurable
+Differences from a self-installed Istio that are easy to trip over:
 
-**Or keep the self-installed Istio**: set `service_mesh = { enabled = false }` in
-`terraform.tfvars` and leave `gitops/` as it is.
+- `istio-injection: enabled` is ignored; only `istio.io/rev` works.
+- Only the MeshConfig fields the add-on allows are accepted, and istiod itself
+  cannot be configured. Sidecar resource defaults are the add-on's.
+- The gateway cannot run with fewer than two replicas.
+- The revision is written in three places that must agree: `service_mesh.revisions`
+  (Terraform), the namespace label and the mesh ConfigMap name.
+  `scripts/ci/validate-k8s.sh` fails the pull request when they differ.
+
+Order for a new cluster:
+
+1. `scripts/ops/tf.sh <env> apply aks` with `aks.gateway_api_enabled = true`
+   (or `az aks update -g <rg> -n <cluster> --enable-gateway-api`), then wait a few
+   minutes until `kubectl get gatewayclass istio` answers.
+2. `scripts/bootstrap/bootstrap-cluster.sh --env <env> --resource-group <rg> --cluster <name>`.
+   It checks the add-on revision and the Gateway API before installing anything.
+
+Minor upgrade of the mesh (canary), in this order: add the ConfigMap for the new
+revision in `mesh-config.yaml`; add the new revision to `service_mesh.revisions` and
+apply; change the namespace label and restart the workloads; remove the old revision
+from Terraform and the old ConfigMap. `scripts/ops/istio-revision.sh` shows what a
+region offers and what each namespace runs.
+
+To run a self-installed Istio instead, set `service_mesh = { enabled = false }` and
+restore the Istio charts in `gitops/platform/components.yaml` from the Git history.
 
 ## Verified here, and not
 

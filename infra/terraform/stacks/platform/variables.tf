@@ -151,6 +151,10 @@ variable "aks" {
     private_cluster_enabled   = optional(bool, false)
     api_authorized_ip_ranges  = optional(list(string), [])
 
+    # AKS managed Gateway API CRDs: needed when the shop is exposed through a
+    # Gateway/HTTPRoute served by the Istio add-on (gitops/cluster-config).
+    gateway_api_enabled = optional(bool, false)
+
     authentication = optional(object({
       mode                   = optional(string, "local_kubernetes_rbac")
       local_accounts_enabled = optional(bool)

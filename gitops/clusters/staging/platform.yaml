@@ -12,9 +12,6 @@ spec:
   generators:
     - list:
         elements:
-          - {name: istio-base, namespace: istio-system, repo: 'https://istio-release.storage.googleapis.com/charts', chart: base, version: 1.32.0, wave: "-10"}
-          - {name: istio-cni, namespace: istio-system, repo: 'https://istio-release.storage.googleapis.com/charts', chart: cni, version: 1.32.0, wave: "-9"}
-          - {name: istiod, namespace: istio-system, repo: 'https://istio-release.storage.googleapis.com/charts', chart: istiod, version: 1.32.0, wave: "-8"}
           - {name: cert-manager, namespace: cert-manager, repo: 'https://charts.jetstack.io', chart: cert-manager, version: v1.21.3, wave: "-10"}
           - {name: external-secrets, namespace: external-secrets, repo: 'https://charts.external-secrets.io', chart: external-secrets, version: 2.15.0, wave: "-10"}
           - {name: kyverno, namespace: kyverno, repo: 'https://kyverno.github.io/kyverno/', chart: kyverno, version: 3.10.0, wave: "-10"}

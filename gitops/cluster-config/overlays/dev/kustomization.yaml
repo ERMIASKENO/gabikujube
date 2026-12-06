@@ -64,14 +64,17 @@ patches:
       - op: replace
         path: /spec/rules/0/verifyImages/0/failureAction
         value: Audit
-  # dev runs a single gateway replica
-  - target: { kind: HorizontalPodAutoscaler, name: shop-gateway-istio }
+  # dev runs the smallest gateway the add-on allows (two replicas)
+  - target: { kind: ConfigMap, name: shop-gateway-options }
     patch: |-
       - op: replace
-        path: /spec/minReplicas
-        value: 1
-  - target: { kind: PodDisruptionBudget, name: shop-gateway-istio }
-    patch: |-
+        path: /data/horizontalPodAutoscaler
+        value: |
+          spec:
+            minReplicas: 2
+            maxReplicas: 4
       - op: replace
-        path: /spec/minAvailable
-        value: 0
+        path: /data/podDisruptionBudget
+        value: |
+          spec:
+            minAvailable: 1

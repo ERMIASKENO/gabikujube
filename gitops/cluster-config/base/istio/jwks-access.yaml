@@ -1,0 +1,61 @@
+# The edge gateway validates JWTs against the user service's public keys
+# (gateway/tls-and-auth.yaml, jwksUri). With the AKS Istio add-on those keys
+# are fetched by istiod, which is not part of the mesh: it has no sidecar, so
+# it calls the user service in plain HTTP and without a mesh identity.
+# These three objects open exactly that path and nothing else:
+#   - the user service accepts plain HTTP on its port next to mTLS
+#   - without a mesh identity only GET /.well-known/jwks.json is allowed
+#     (public keys; the same document is already served through the gateway)
+#   - at network level only istiod may use this route in
+# Everything else on the user service still needs mTLS and a listed caller.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: user-jwks
+  namespace: shop
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: user
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    "8080":
+      mode: PERMISSIVE
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: user-jwks-public
+  namespace: shop
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: user
+  action: ALLOW
+  rules:
+    - to:
+        - operation:
+            methods: ["GET"]
+            paths: ["/.well-known/jwks.json"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-istiod-jwks
+  namespace: shop
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: user
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: aks-istio-system
+          podSelector:
+            matchLabels:
+              app: istiod
+      ports:
+        - { port: 8080, protocol: TCP }

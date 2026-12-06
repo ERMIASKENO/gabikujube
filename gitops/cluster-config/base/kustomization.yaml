@@ -14,8 +14,10 @@ resources:
   - namespaces.yaml
   - scheduling.yaml
   - network-policies.yaml
+  - istio/mesh-config.yaml
   - istio/mesh-policies.yaml
   - istio/egress.yaml
+  - istio/jwks-access.yaml
   - gateway/gateway.yaml
   - gateway/tls-and-auth.yaml
   - rollouts/analysis.yaml

@@ -1,0 +1,33 @@
+# Mesh-wide settings for the AKS Istio add-on. The add-on owns istiod, so
+# settings are not Helm values: they go into a ConfigMap named
+# istio-shared-configmap-<revision> in aks-istio-system, which the control
+# plane merges with its own defaults. Only fields the add-on allows are
+# accepted (an admission webhook rejects the rest):
+#   https://learn.microsoft.com/azure/aks/istio-meshconfig
+#
+# Minor upgrade (canary): create the ConfigMap for the NEW revision before
+# adding that revision in Terraform, then move the namespace label
+# (namespaces.yaml), then delete the old ConfigMap. See scripts/ops/istio-revision.sh.
+#
+# Not configurable on the add-on (istiod settings): native sidecars are on by
+# default from asm-1-29 on AKS 1.33+, and the JWKS for the edge JWT check is
+# fetched by istiod itself (see jwks-access.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: istio-shared-configmap-asm-1-31
+  namespace: aks-istio-system
+data:
+  mesh: |-
+    accessLogFile: /dev/stdout
+    accessLogEncoding: JSON
+    enableTracing: true
+    defaultConfig:
+      holdApplicationUntilProxyStarts: true
+    outboundTrafficPolicy:
+      mode: REGISTRY_ONLY
+    extensionProviders:
+      - name: otel-tracing
+        opentelemetry:
+          service: alloy.monitoring.svc.cluster.local
+          port: 4317

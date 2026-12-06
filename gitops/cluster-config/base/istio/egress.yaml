@@ -1,11 +1,11 @@
-# Mesh egress is REGISTRY_ONLY (istiod values): sidecars may only reach
+# Mesh egress is REGISTRY_ONLY (istio/mesh-config.yaml): sidecars may only reach
 # in-mesh services and the external hosts registered here. A compromised pod
 # can't exfiltrate to an arbitrary host through its sidecar.
 apiVersion: networking.istio.io/v1
 kind: ServiceEntry
 metadata:
   name: azure-entra-id
-  namespace: istio-system
+  namespace: aks-istio-system
 spec:
   hosts: ["login.microsoftonline.com"]
   location: MESH_EXTERNAL
@@ -17,7 +17,7 @@ apiVersion: networking.istio.io/v1
 kind: ServiceEntry
 metadata:
   name: azure-paas
-  namespace: istio-system
+  namespace: aks-istio-system
 spec:
   hosts:
     - "*.servicebus.windows.net"

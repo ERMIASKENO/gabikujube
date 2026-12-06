@@ -41,11 +41,11 @@ spec:
     # pod-to-pod inside shop (Istio AuthorizationPolicy does the fine-grained L7 part)
     - to:
         - podSelector: {}
-    # sidecars -> istiod (xDS + CA)
+    # sidecars -> istiod (xDS + CA); the add-on's control plane runs in aks-istio-system
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: istio-system
+              kubernetes.io/metadata.name: aks-istio-system
       ports:
         - { port: 15012, protocol: TCP }
         - { port: 15017, protocol: TCP }
