@@ -21,6 +21,27 @@ on:
       platforms:
         type: string
         default: linux/amd64
+      environment:
+        description: GitHub environment whose Azure identity publishes the image (only used when push is true)
+        type: string
+        default: ci-publish
+      registry:
+        description: Registry login server; empty = the repository variable ACR_DEV_LOGIN_SERVER
+        type: string
+        default: ""
+    # Azure sign-in values (OIDC, no client secret). Each is read from a variable
+    # first, then from a secret; callers pass secrets with `secrets: inherit`.
+    secrets:
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      TENANT_ID:
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        required: false
+      SUB_ID:
+        required: false
     outputs:
       digest:
         description: Image digest (sha256:...)
@@ -34,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Only publishing builds get the registry identity (separate from deploy identities)
-    environment: ${{ inputs.push && 'ci-publish' || '' }}
+    environment: ${{ inputs.push && inputs.environment || '' }}
     permissions:
       contents: read
       id-token: write
@@ -46,7 +67,7 @@ jobs:
     env:
       SERVICE: ${{ inputs.service }}
       CONTEXT: apps/${{ inputs.service }}
-      IMAGE: ${{ vars.ACR_DEV_LOGIN_SERVER || 'local' }}/shopsphere/${{ inputs.service }}
+      IMAGE: ${{ inputs.registry || vars.ACR_DEV_LOGIN_SERVER || 'local' }}/shopsphere/${{ inputs.service }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,9 +102,9 @@ jobs:
         if: inputs.push
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
 
       - name: ACR login
         if: inputs.push
