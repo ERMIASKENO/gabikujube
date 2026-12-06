@@ -4,7 +4,7 @@ image:
   tag: "0f3c2a9"
   digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 serviceAccount:
-  workloadIdentityClientId: "<notification-client-id>"
+  workloadIdentityClientId: "d42016cb-3364-4336-953b-6dfadc1ceb45"   # terraform output workload_client_ids
 env:
   SERVICEBUS_FQDN: sb-shopsphere-dev.servicebus.windows.net
 autoscaling:
@@ -14,4 +14,4 @@ autoscaling:
       topic: order-events
       subscription: notification
       messageCount: "20"
-      identityClientId: "<keda-client-id>"
+      identityClientId: "d807962c-6190-4dc7-b2ce-26a483f49852"

@@ -30,3 +30,17 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "public_ingress" {
+  description = "Inbound traffic allowed from outside into the AKS node subnet, for a public ingress gateway. No rule is created while ports is empty. source is a single address prefix: Internet, a CIDR or a service tag."
+  type = object({
+    ports  = optional(list(number), [])
+    source = optional(string, "Internet")
+  })
+  default = {}
+
+  validation {
+    condition     = alltrue([for port in var.public_ingress.ports : port >= 1 && port <= 65535 && !contains([22, 3389], port)])
+    error_message = "public_ingress.ports must be valid ports and must not include the management ports 22 and 3389."
+  }
+}

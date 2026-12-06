@@ -1,0 +1,9 @@
+# dev only: certificates signed by cert-manager itself. Browsers show a
+# warning for them; replace with the letsencrypt issuer of the base once the
+# environment has a real DNS zone.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}

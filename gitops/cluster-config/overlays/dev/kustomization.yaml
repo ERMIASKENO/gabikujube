@@ -4,34 +4,44 @@ kind: Kustomization
 
 resources:
   - ../../base
+  - selfsigned-issuer.yaml
 
+# dev publishes the gateway directly on a public Azure load balancer address
+# with a self-signed certificate: no Front Door, no private link service, no
+# DNS zone. The address gets the Azure-provided name
+#   shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
+# (the load balancer's DNS label) and the listener has no host name, so the
+# shop answers on that name and on the bare IP address alike. The node subnet
+# is opened for it by public_ingress in infra/terraform (envs/dev.tfvars).
 patches:
   - target: { kind: Gateway, name: shop-gateway }
     patch: |-
-      - op: replace
+      - op: remove
         path: /spec/listeners/0/hostname
-        value: dev.shop.example.com
       - op: replace
-        path: /spec/infrastructure/annotations/service.beta.kubernetes.io~1azure-load-balancer-ipv4
-        value: 10.10.15.250
+        path: /spec/infrastructure/annotations
+        value:
+          service.beta.kubernetes.io/azure-dns-label-name: shopsphere-dev-056836ea
   - target: { kind: Certificate, name: shop-tls }
     patch: |-
       - op: replace
         path: /spec/dnsNames/0
-        value: dev.shop.example.com
+        value: shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
+      - op: replace
+        path: /spec/issuerRef/name
+        value: selfsigned
   - target: { kind: RequestAuthentication, name: shop-jwt }
     patch: |-
       - op: replace
         path: /spec/jwtRules/0/issuer
-        value: https://dev.shop.example.com
-  - target: { kind: ClusterIssuer, name: letsencrypt }
-    patch: |-
-      - op: replace
-        path: /spec/acme/solvers/0/dns01/azureDNS/subscriptionID
-        value: 00000000-0000-0000-0000-000000000000
-      - op: replace
-        path: /spec/acme/solvers/0/dns01/azureDNS/managedIdentity/clientID
-        value: "<dev-cert-manager-client-id>"
+        value: https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
+  # no Let's Encrypt in dev (it needs a public DNS zone)
+  - patch: |-
+      $patch: delete
+      apiVersion: cert-manager.io/v1
+      kind: ClusterIssuer
+      metadata:
+        name: letsencrypt
   - target: { kind: ClusterSecretStore, name: azure-keyvault }
     patch: |-
       - op: replace

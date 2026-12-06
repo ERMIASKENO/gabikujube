@@ -4,6 +4,6 @@ image:
   tag: "0f3c2a9"
   digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 serviceAccount:
-  workloadIdentityClientId: "<order-client-id from terraform output workload_client_ids>"
+  workloadIdentityClientId: "4b900e05-2b27-492e-94af-51af722a195a"   # terraform output workload_client_ids
 env:
   SERVICEBUS_FQDN: sb-shopsphere-dev.servicebus.windows.net

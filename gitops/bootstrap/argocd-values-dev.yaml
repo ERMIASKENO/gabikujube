@@ -1,0 +1,52 @@
+# dev overrides for Argo CD, layered on argocd-values.yaml by
+# scripts/bootstrap/bootstrap-cluster.sh (any argocd-values-<env>.yaml is).
+#
+# Access: Argo CD is not published on the internet in dev. Reach it with
+#   kubectl port-forward svc/argocd-server -n argocd 8080:443
+# and open https://localhost:8080 (the certificate is Argo CD's own, expect a
+# browser warning). Sign-in is Entra ID single sign-on only.
+#
+# The app registration and its secret are created by
+# scripts/bootstrap/argocd-sso.sh, which stores both in the Kubernetes Secret
+# argocd-sso; nothing secret is kept in Git.
+global:
+  domain: localhost:8080
+
+# one small replica of everything: dev has two user nodes
+redis-ha:
+  enabled: false
+controller:
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+server:
+  replicas: 1
+  autoscaling: { enabled: false }
+repoServer:
+  replicas: 1
+  autoscaling: { enabled: false }
+applicationSet:
+  replicas: 1
+
+# needs argocd-notifications-secret (GitHub token, Teams webhook) from Key Vault
+notifications:
+  enabled: false
+
+configs:
+  cm:
+    oidc.config: |
+      name: Entra ID
+      issuer: https://login.microsoftonline.com/8c6eb39d-e5b0-4f07-869b-183ab30995ce/v2.0
+      clientID: $argocd-sso:oidc.azure.clientID
+      clientSecret: $argocd-sso:oidc.azure.clientSecret
+      requestedIDTokenClaims:
+        groups:
+          essential: true
+      requestedScopes: [openid, profile, email]
+  rbac:
+    # Everyone who can sign in may look; administrators are named below by the
+    # object ID of their Entra ID account (the "oid" claim) or of a group.
+    policy.default: role:readonly
+    scopes: "[groups, oid]"
+    policy.csv: |
+      # admkenoe01 (test tenant)
+      g, ba1d2e24-4bf8-4580-82e8-25e76b485500, role:admin

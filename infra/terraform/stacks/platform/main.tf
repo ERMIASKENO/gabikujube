@@ -52,6 +52,7 @@ module "network" {
   resource_group_name = azurerm_resource_group.this.name
   address_space       = var.address_space
   zones               = var.zones
+  public_ingress      = var.public_ingress
   tags                = local.tags
 }
 
@@ -100,6 +101,7 @@ module "aks" {
   addons                    = var.aks.addons
   maintenance               = var.aks.maintenance
   service_mesh              = var.service_mesh
+  gateway_api_enabled       = var.aks.gateway_api_enabled
 
   authentication = {
     mode                   = var.aks.authentication.mode

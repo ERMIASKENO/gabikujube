@@ -37,6 +37,10 @@ aks = {
   # Restrict it to your office or VPN ranges, e.g. ["203.0.113.0/24"].
   api_authorized_ip_ranges = []
 
+  # Gateway API CRDs managed by AKS: the shop is published through a
+  # Gateway/HTTPRoute served by the Istio add-on (gitops/cluster-config).
+  gateway_api_enabled = true
+
   # local_kubernetes_rbac | entra_kubernetes_rbac | entra_azure_rbac
   authentication = {
     mode = "local_kubernetes_rbac"
@@ -93,6 +97,17 @@ data = {
   servicebus_premium = false
 }
 
-ci_principal_id     = ""
-public_host_name    = "dev.shop.example.com"
-ingress_internal_ip = "10.10.15.250"
+ci_principal_id = ""
+
+# dev publishes the shop gateway directly on a public address (self-signed
+# certificate, no Front Door): https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
+# This opens HTTPS on the node subnet. To limit who can reach it, set
+# source to your own range, e.g. source = "203.0.113.0/24".
+public_ingress = {
+  ports  = [443]
+  source = "Internet"
+}
+
+# Only used by the edge component (Front Door in front of an internal gateway).
+public_host_name    = ""
+ingress_internal_ip = ""

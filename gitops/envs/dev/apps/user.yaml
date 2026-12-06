@@ -4,4 +4,4 @@ image:
   tag: "0f3c2a9"
   digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 env:
-  JWT_ISSUER: https://dev.shop.example.com
+  JWT_ISSUER: https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
