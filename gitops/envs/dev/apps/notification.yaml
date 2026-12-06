@@ -1,8 +1,8 @@
 # Managed by CI: .github/workflows/promote.yml rewrites the image block.
 image:
   repository: acrshopspheredev.azurecr.io/shopsphere/notification
-  tag: "0f3c2a9"
-  digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  tag: "2555162"
+  digest: "sha256:d384df6811bc8105941e44a7ebd0ba8f7f34596ee50c1e0092197ea5e03c7579"
 serviceAccount:
   workloadIdentityClientId: "d42016cb-3364-4336-953b-6dfadc1ceb45"   # terraform output workload_client_ids
 env:

@@ -1,5 +1,5 @@
 # Managed by CI: .github/workflows/promote.yml rewrites the image block.
 image:
   repository: acrshopspheredev.azurecr.io/shopsphere/product-catalog
-  tag: "0f3c2a9"
-  digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  tag: "2555162"
+  digest: "sha256:b6c8f7b36d60ab441434892534b59383bcf8c4959544316206cce079e0401b89"
