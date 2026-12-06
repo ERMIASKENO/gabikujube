@@ -33,49 +33,90 @@ resource "azurerm_virtual_network" "this" {
   tags                = var.tags
 }
 
-resource "azurerm_subnet" "aks_nodes" {
-  name                 = "snet-aks-nodes"
-  resource_group_name  = var.resource_group_name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [local.subnets.aks_nodes]
-}
+# Subnets are created in one request each, together with their network security
+# group, NAT gateway and delegation. Landing zones commonly deny a subnet that
+# has no network security group ("Subnets should have a Network Security
+# Group"), which rules out creating the subnet first and associating afterwards.
+#
+# Adding a subnet: add an entry to local.subnets and local.subnet_bodies, and a
+# name to local.default_nsg_subnets (or give it its own NSG like "ops").
+locals {
+  # subnets that get a plain NSG (Azure default rules only). Add rules to
+  # azurerm_network_security_group.subnet with azurerm_network_security_rule.
+  default_nsg_subnets = toset(["aks_nodes", "pe", "pls", "postgres"])
 
-resource "azurerm_subnet" "pe" {
-  name                              = "snet-pe"
-  resource_group_name               = var.resource_group_name
-  virtual_network_name              = azurerm_virtual_network.this.name
-  address_prefixes                  = [local.subnets.pe]
-  private_endpoint_network_policies = "Enabled" # NSGs/UDRs apply to private endpoints
-}
+  subnet_names = {
+    aks_nodes = "snet-aks-nodes"
+    pe        = "snet-pe"
+    pls       = "snet-pls"
+    postgres  = "snet-postgres"
+    ops       = "snet-ops"
+  }
 
-resource "azurerm_subnet" "pls" {
-  name                                          = "snet-pls"
-  resource_group_name                           = var.resource_group_name
-  virtual_network_name                          = azurerm_virtual_network.this.name
-  address_prefixes                              = [local.subnets.pls]
-  private_link_service_network_policies_enabled = false # required for PLS NAT IPs
-}
-
-resource "azurerm_subnet" "postgres" {
-  name                 = "snet-postgres"
-  resource_group_name  = var.resource_group_name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [local.subnets.postgres]
-
-  delegation {
-    name = "postgres-flexible"
-    service_delegation {
-      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
-      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+  subnet_bodies = {
+    aks_nodes = {
+      properties = {
+        addressPrefixes      = [local.subnets.aks_nodes]
+        networkSecurityGroup = { id = azurerm_network_security_group.subnet["aks_nodes"].id }
+        natGateway           = { id = azurerm_nat_gateway.this.id }
+      }
+    }
+    pe = {
+      properties = {
+        addressPrefixes                = [local.subnets.pe]
+        networkSecurityGroup           = { id = azurerm_network_security_group.subnet["pe"].id }
+        privateEndpointNetworkPolicies = "Enabled" # NSGs/UDRs apply to private endpoints
+      }
+    }
+    pls = {
+      properties = {
+        addressPrefixes                   = [local.subnets.pls]
+        networkSecurityGroup              = { id = azurerm_network_security_group.subnet["pls"].id }
+        privateLinkServiceNetworkPolicies = "Disabled" # required for PLS NAT IPs
+      }
+    }
+    postgres = {
+      properties = {
+        addressPrefixes      = [local.subnets.postgres]
+        networkSecurityGroup = { id = azurerm_network_security_group.subnet["postgres"].id }
+        delegations = [{
+          name       = "postgres-flexible"
+          properties = { serviceName = "Microsoft.DBforPostgreSQL/flexibleServers" }
+        }]
+      }
+    }
+    ops = {
+      properties = {
+        addressPrefixes      = [local.subnets.ops]
+        networkSecurityGroup = { id = azurerm_network_security_group.ops.id }
+        natGateway           = { id = azurerm_nat_gateway.this.id }
+      }
     }
   }
 }
 
-resource "azurerm_subnet" "ops" {
-  name                 = "snet-ops"
-  resource_group_name  = var.resource_group_name
-  virtual_network_name = azurerm_virtual_network.this.name
-  address_prefixes     = [local.subnets.ops]
+resource "azurerm_network_security_group" "subnet" {
+  for_each = local.default_nsg_subnets
+
+  name                = "nsg-${replace(each.key, "_", "-")}-${var.name}"
+  location            = var.location
+  resource_group_name = var.resource_group_name
+  tags                = var.tags
+}
+
+resource "azapi_resource" "subnet" {
+  for_each = local.subnet_names
+
+  type      = "Microsoft.Network/virtualNetworks/subnets@2024-05-01"
+  name      = each.value
+  parent_id = azurerm_virtual_network.this.id
+  body      = local.subnet_bodies[each.key]
+
+  # Azure changes one subnet of a virtual network at a time.
+  locks = [azurerm_virtual_network.this.id]
+
+  # the NAT gateway must have its address before a subnet uses it for egress
+  depends_on = [azurerm_nat_gateway_public_ip_association.this]
 }
 
 # ---------------------------------------------------------------------------
@@ -104,16 +145,6 @@ resource "azurerm_nat_gateway" "this" {
 resource "azurerm_nat_gateway_public_ip_association" "this" {
   nat_gateway_id       = azurerm_nat_gateway.this.id
   public_ip_address_id = azurerm_public_ip.nat.id
-}
-
-resource "azurerm_subnet_nat_gateway_association" "aks" {
-  subnet_id      = azurerm_subnet.aks_nodes.id
-  nat_gateway_id = azurerm_nat_gateway.this.id
-}
-
-resource "azurerm_subnet_nat_gateway_association" "ops" {
-  subnet_id      = azurerm_subnet.ops.id
-  nat_gateway_id = azurerm_nat_gateway.this.id
 }
 
 # ---------------------------------------------------------------------------
@@ -149,11 +180,6 @@ resource "azurerm_network_security_group" "ops" {
     source_address_prefix      = "*"
     destination_address_prefix = "*"
   }
-}
-
-resource "azurerm_subnet_network_security_group_association" "ops" {
-  subnet_id                 = azurerm_subnet.ops.id
-  network_security_group_id = azurerm_network_security_group.ops.id
 }
 
 # ---------------------------------------------------------------------------

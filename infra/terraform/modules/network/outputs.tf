@@ -3,21 +3,16 @@ output "vnet_id" {
 }
 
 output "subnet_ids" {
-  description = "Subnet ids, released only once egress (NAT gateway) and the ops NSG are attached, so nothing is created in a half-configured subnet."
-  value = {
-    aks_nodes = azurerm_subnet.aks_nodes.id
-    pe        = azurerm_subnet.pe.id
-    pls       = azurerm_subnet.pls.id
-    postgres  = azurerm_subnet.postgres.id
-    ops       = azurerm_subnet.ops.id
-  }
+  description = "Subnet ids. Each subnet is created complete: network security group, and NAT gateway egress where it applies."
+  value       = { for key, subnet in azapi_resource.subnet : key => subnet.id }
+}
 
-  depends_on = [
-    azurerm_nat_gateway_public_ip_association.this,
-    azurerm_subnet_nat_gateway_association.aks,
-    azurerm_subnet_nat_gateway_association.ops,
-    azurerm_subnet_network_security_group_association.ops,
-  ]
+output "network_security_group_ids" {
+  description = "Network security group of each subnet, to attach rules from outside the module."
+  value = merge(
+    { for key, nsg in azurerm_network_security_group.subnet : key => nsg.id },
+    { ops = azurerm_network_security_group.ops.id },
+  )
 }
 
 output "private_dns_zone_ids" {
