@@ -51,9 +51,17 @@ case "$*" in
   "get pods -A -o json") cat "${fx}/pods.json" ;;
   "get rollouts.argoproj.io -n shop -o json") cat "${fx}/rollouts.json" ;;
   "get externalsecrets.external-secrets.io -A -o json"|"get externalsecrets.external-secrets.io -n shop -o json")
-    # none: External Secrets is not installed; stuck: a refresh never happens;
-    # ready: every secret is in order. Otherwise a refresh follows the request.
-    [[ "${STUB_ES:-}" != none ]] || exit 1
+    # none: External Secrets is not installed; unreachable: no cluster answers;
+    # stuck: a refresh never happens; ready: every secret is in order.
+    # Otherwise a refresh follows the request.
+    if [[ "${STUB_ES:-}" == none ]]; then
+      echo "error: the server doesn't have a resource type \"externalsecrets\"" >&2
+      exit 1
+    fi
+    if [[ "${STUB_ES:-}" == unreachable ]]; then
+      echo "The connection to the server localhost:8080 was refused - did you specify the right host or port?" >&2
+      exit 1
+    fi
     es="$(cat "${fx}/externalsecrets.json")"
     if [[ "${STUB_ES:-}" == ready ]]; then
       es="$(jq '.items[].status.conditions[0].status = "True"' <<<"${es}")"
@@ -313,6 +321,26 @@ refresh() {
   STUB_ES=none refresh
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"nothing to refresh"* ]]
+  refute_call 'annotate '
+}
+
+@test "refresh-secrets fails when no cluster answers instead of finding nothing to refresh" {
+  STUB_ES=unreachable refresh
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cannot read the ExternalSecrets of the cluster (kubectl context: aks-test)"* ]]
+  [[ "${output}" == *"The connection to the server localhost:8080 was refused"* ]]
+  [[ "${output}" == *"nothing was refreshed"* ]]
+  [[ "${output}" != *"nothing to refresh"* ]]
+  refute_call 'annotate '
+}
+
+@test "refresh-secrets has nothing to do on a cluster that has no ExternalSecret yet" {
+  STUB_FIXTURES="${BATS_TEST_TMPDIR}/empty"
+  mkdir -p "${STUB_FIXTURES}"
+  echo '{"items":[]}' > "${STUB_FIXTURES}/externalsecrets.json"
+  refresh
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"no ExternalSecrets here yet: nothing to refresh"* ]]
   refute_call 'annotate '
 }
 
