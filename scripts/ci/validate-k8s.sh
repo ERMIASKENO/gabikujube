@@ -5,7 +5,8 @@
 #   3. kustomize build every cluster-config overlay and Argo CD cluster dir
 #   4. kubeconform all of it against K8s + CRD schemas (Rollouts, Istio, ...)
 #   5. fail if the mesh revision in gitops/ is not the one Terraform installs
-#   6. fail if generated Argo CD files are stale vs components.yaml
+#   6. fail if a changed secret would not restart the services that use it
+#   7. fail if generated Argo CD files are stale vs components.yaml
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -53,6 +54,22 @@ for env in dev staging prod; do
   grep -q "name: istio-shared-configmap-${label}\$" "${rendered}" || die "${env}: ConfigMap istio-shared-configmap-${label} is missing (gitops/cluster-config/base/istio/mesh-config.yaml)"
   if grep -q 'istio-injection' "${rendered}"; then
     die "${env}: istio-injection labels are ignored by the AKS Istio add-on; use istio.io/rev"
+  fi
+done
+
+# A service reads its secrets when it starts. The services are Argo Rollouts,
+# which Reloader restarts on a changed Secret only when it is told to watch
+# Rollouts; and it must restart them, not change their pod template, or Argo CD
+# undoes the change. Without either, a rotated password never reaches the pods.
+log_info "checking that a changed secret restarts the services"
+grep -Eq '^[[:space:]]+isArgoRollouts:[[:space:]]*true' "${ROOT}/gitops/platform/values/reloader.yaml" ||
+  die "gitops/platform/values/reloader.yaml must set reloader.isArgoRollouts: true (the services are Argo Rollouts)"
+for rendered in "${OUT}"/app-*.yaml; do
+  if grep -q '^kind: ExternalSecret$' "${rendered}" && grep -q '^kind: Rollout$' "${rendered}"; then
+    grep -q 'reloader.stakater.com/rollout-strategy: restart' "${rendered}" ||
+      die "$(basename "${rendered}"): a Rollout with an ExternalSecret needs the annotation reloader.stakater.com/rollout-strategy: restart"
+    grep -q 'reloader.stakater.com/auto: "true"' "${rendered}" ||
+      die "$(basename "${rendered}"): a Rollout with an ExternalSecret needs reloader.stakater.com/auto on its pods"
   fi
 done
 
