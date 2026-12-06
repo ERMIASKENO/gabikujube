@@ -1,4 +1,4 @@
-# Applies the exact plan that reviewers saw in the plan job summary.
+# Applies the exact plan that the plan job saved and showed in its summary.
 # If state moved since the plan was made, Terraform rejects the stale plan.
 name: terraform-apply
 
@@ -11,13 +11,25 @@ on:
       runner:
         type: string
         required: true
+    # Callers pass these with `secrets: inherit`; all optional, see terraform-deploy.yml.
+    secrets:
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      TENANT_ID:
+        required: false
+      AZURE_SUBSCRIPTION_ID:
+        required: false
+      SUB_ID:
+        required: false
 
 permissions: {}
 
 jobs:
   apply:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 120                    # a new cluster with the mesh add-on takes a while
     environment: ${{ inputs.env }}          # required reviewers + wait timer (prod)
     concurrency:
       group: tf-apply-${{ inputs.env }}
@@ -27,9 +39,9 @@ jobs:
       id-token: write
     env:
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
       ENV: ${{ inputs.env }}
       WORKDIR: infra/terraform/stacks/platform
     steps:
@@ -53,6 +65,16 @@ jobs:
         run: |
           terraform init -backend-config="envs/${ENV}.backend.hcl"
           terraform apply -lock-timeout=10m tfplan
+      - name: outputs
+        if: steps.plan.outcome == 'success'
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          {
+            echo "## Outputs: ${ENV}"
+            echo '```'
+            terraform output -no-color
+            echo '```'
+          } >>"${GITHUB_STEP_SUMMARY}"
       - name: nothing to apply
         if: steps.plan.outcome != 'success'
         run: echo "No changes for ${ENV}." >>"${GITHUB_STEP_SUMMARY}"

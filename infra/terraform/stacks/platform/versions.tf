@@ -1,4 +1,6 @@
 terraform {
+  # 1.11: ephemeral resources and write-only attributes (data module),
+  # cross-variable validation (variables.tf)
   required_version = ">= 1.11"
 
   required_providers {
@@ -13,10 +15,6 @@ terraform {
     random = {
       source  = "hashicorp/random"
       version = "~> 3.7"
-    }
-    http = {
-      source  = "hashicorp/http"
-      version = "~> 3.4"
     }
   }
 

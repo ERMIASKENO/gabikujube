@@ -16,6 +16,17 @@ variable "secret_version" {
   default     = 1
 }
 
+variable "secret_validity_days" {
+  description = "Days until the generated Key Vault secrets expire. Must not exceed the maximum the landing-zone policy allows."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.secret_validity_days >= 1 && var.secret_validity_days <= 730
+    error_message = "secret_validity_days must be between 1 and 730."
+  }
+}
+
 variable "postgres_sku" {
   type    = string
   default = "B_Standard_B1ms"

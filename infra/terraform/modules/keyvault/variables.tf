@@ -7,13 +7,15 @@ variable "private_dns_zone_id" { type = string }
 variable "deployer_principal_id" { type = string }
 
 variable "public_network_access_enabled" {
-  type    = bool
-  default = false
+  description = "false = reachable through the private endpoint only."
+  type        = bool
+  default     = false
 }
 
 variable "allowed_ip_ranges" {
-  type    = list(string)
-  default = []
+  description = "With public access: the only addresses allowed in. Empty = any network."
+  type        = list(string)
+  default     = []
 }
 
 variable "secret_reader_principal_ids" {

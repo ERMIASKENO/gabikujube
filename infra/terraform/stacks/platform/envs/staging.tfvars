@@ -1,35 +1,77 @@
-env                = "staging"
-subscription_id    = "66666666-6666-6666-6666-666666666666" # staging subscription
-location           = "westeurope"
-address_space      = "10.20.0.0/16"
-kubernetes_version = "1.36"
+# staging - same shape as dev, spread over zones, with room to scale.
+# The subscription id is a placeholder: set it before the first deploy and run
+# the bootstrap scripts for that subscription (see infra/terraform/README.md).
+env             = "staging"
+subscription_id = "66666666-6666-6666-6666-666666666666"
+address_space   = "10.20.0.0/16"
+
+unique_suffix = ""
+
+components = {
+  network           = true
+  monitoring        = true
+  acr               = true
+  aks               = true
+  keyvault          = false
+  data              = false
+  workload_identity = false
+  jumpbox           = false
+  edge              = false
+  alerts            = true
+  budget            = true
+}
 
 aks = {
-  sku_tier                = "Standard" # financially backed API server SLA
-  private_cluster_enabled = true       # API server only reachable inside the VNet
-  system_vm_size          = "Standard_D4ds_v5"
-  apps_vm_size            = "Standard_D8ds_v5"
-  system_min_count        = 3
-  system_max_count        = 5
-  apps_min_count          = 2
-  apps_max_count          = 8
+  sku_tier                 = "Standard"
+  private_cluster_enabled  = false
+  api_authorized_ip_ranges = []
+
+  authentication = {
+    mode = "local_kubernetes_rbac"
+  }
+
+  system_node_pool = {
+    vm_size    = "Standard_D8ds_v5"
+    node_count = 2
+  }
+
+  user_node_pools = {
+    user = {
+      vm_size      = "Standard_D2ls_v5"
+      auto_scaling = { min_count = 2, max_count = 6 }
+      node_labels  = { "shopsphere.io/pool" = "apps" }
+    }
+  }
+}
+
+acr = {
+  sku = "Standard"
+}
+
+monitoring = {
+  existing_log_analytics_workspace_id = null
+  retention_in_days                   = 30
+  daily_quota_gb                      = 5
+}
+
+alert_emails   = []
+monthly_budget = 1500
+
+# ---------------------------------------------------------------------------
+# Used only when the matching component is switched on.
+# ---------------------------------------------------------------------------
+keyvault = {
+  public_network_access_enabled = false
 }
 
 data = {
   postgres_sku       = "GP_Standard_D2ds_v5"
-  postgres_ha        = true # zone-redundant standby, 35d PITR, geo backups
+  postgres_ha        = true
   redis_sku          = "Balanced_B1"
   redis_ha           = true
-  servicebus_premium = true # private endpoint + isolation
+  servicebus_premium = true
 }
 
-admin_group_object_ids = ["44444444-4444-4444-4444-444444444444"]
-ci_principal_id        = "55555555-5555-5555-5555-555555555555"
-acr_public_access      = false # pushes go through private runners
-acr_geo_replications   = []
-ops_ssh_public_key     = "ssh-ed25519 AAAAC3Nza...replace-me ops@shopsphere"
-public_host_name       = "staging.shop.example.com"
-ingress_internal_ip    = "10.20.15.250"
-frontdoor_pls_name     = "pls-istio-ingress"
-alert_emails           = ["platform-alerts@example.com", "oncall@example.com"]
-monthly_budget         = 1500
+ci_principal_id     = ""
+public_host_name    = "staging.shop.example.com"
+ingress_internal_ip = "10.20.15.250"

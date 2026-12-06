@@ -1,6 +1,18 @@
-# Key Vault: RBAC mode (no access policies), purge protection, private only.
-# Apps never read it directly: External Secrets Operator (workload identity,
-# "Key Vault Secrets User") syncs selected secrets into Kubernetes Secrets.
+# Key Vault: RBAC mode (no access policies), purge protection, private by
+# default. Apps never read it directly: External Secrets Operator (workload
+# identity, "Key Vault Secrets User") syncs selected secrets into Kubernetes
+# Secrets.
+#
+# Network access:
+#   public_network_access_enabled = false       private endpoint only
+#   public access + allowed_ip_ranges            only those addresses
+#   public access without allowed_ip_ranges      any network (still Entra ID + RBAC);
+#                                                what a pipeline on GitHub-hosted
+#                                                runners needs to write secrets
+locals {
+  network_default_action = var.public_network_access_enabled && length(var.allowed_ip_ranges) == 0 ? "Allow" : "Deny"
+}
+
 resource "azurerm_key_vault" "this" {
   name                          = var.name
   location                      = var.location
@@ -14,7 +26,7 @@ resource "azurerm_key_vault" "this" {
   tags                          = var.tags
 
   network_acls {
-    default_action = "Deny"
+    default_action = local.network_default_action
     bypass         = "AzureServices"
     ip_rules       = var.allowed_ip_ranges
   }

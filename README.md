@@ -69,7 +69,8 @@ gitops/
   bootstrap/                    Argo CD install values + root app-of-apps
 infra/terraform/
   modules/                      network, aks, acr, keyvault, data, edge, workload-identity, jumpbox
-  stacks/platform/              root module; envs/<env>.tfvars + backend config
+  stacks/platform/              root module; terraform.tfvars (shared) + envs/<env>.tfvars + backend config
+  README.md                     components, deploy workflow, moving subscriptions, adding resources
   stacks/github/                GitHub org/repo settings as code (rulesets, environments)
   examples/import-clickops/     bringing portal-created resources under Terraform
 .github/
@@ -104,15 +105,21 @@ apply and drift jobs are skipped. Keep the repo **public** so code scanning
 
 ## Stand it up in Azure (order matters)
 
-1. `scripts/bootstrap/tf-backend.sh --subscription <sub>`: state storage (the only scripted infra)
-2. `scripts/bootstrap/github-oidc.sh --repo org/shopsphere --env dev --subscription <sub>`: OIDC identities
-3. `terraform -chdir=infra/terraform/stacks/github apply`: rulesets, environments, variables
-4. Merge to `main` → `terraform.yml` applies `stacks/platform` for dev (then staging/prod with approvals)
+Details for every step: [`infra/terraform/README.md`](infra/terraform/README.md).
+
+1. `scripts/ops/aks-preflight.sh --env dev`: subscription, region, quota and versions check (read-only)
+2. `scripts/bootstrap/tf-backend.sh --subscription <sub> --grant-me`: state storage (the only scripted infra)
+3. `scripts/bootstrap/github-oidc.sh --repo <owner>/<repo> --env dev --subscription <sub> --configure-github`:
+   OIDC identities, GitHub environments and variables
+4. Actions → **terraform-deploy** → environment `dev`, action `plan`, then `apply`; components `all`
+   or only the ones you name (e.g. `aks,acr`). Infrastructure is never deployed by a merge.
 5. `scripts/ops/render-platform-values.sh --env dev`: TF outputs → GitOps values (PR)
 6. `scripts/bootstrap/bootstrap-cluster.sh --env dev ...`: installs Argo CD and hands the cluster to Git
-7. Phase 2: set `frontdoor_pls_name` in tfvars, apply, then `scripts/ops/approve-frontdoor-pls.sh`
+   (first read "Istio add-on and the GitOps layer" in `infra/terraform/README.md`)
+7. Phase 2: switch the `edge` component on and set `frontdoor_pls_name` in tfvars, apply, then
+   `scripts/ops/approve-frontdoor-pls.sh`
 
-From then on: **merge = deploy**. CI builds, signs and promotes digests; Argo CD
+From then on, for the application: **merge = deploy**. CI builds, signs and promotes digests; Argo CD
 reconciles; Rollouts shifts traffic based on Prometheus; Argo CD notifies
 GitHub, which runs smoke tests and records the deployment.
 
@@ -131,6 +138,9 @@ GitHub, which runs smoke tests and records the deployment.
 
 ## Cost warning
 
-Prod-shaped settings (Front Door Premium, Service Bus Premium, zone-redundant
-PostgreSQL, 3-zone node pools) cost real money. `dev.tfvars` uses Free-tier AKS,
-burstable PostgreSQL, Standard Service Bus and a spot pool; destroy it when idle.
+Every environment runs the Standard AKS tier with two Standard_D8ds_v5 system nodes
+and two Standard_D2ls_v5 user nodes, which costs real money around the clock; stop the
+dev cluster when idle (`scripts/ops/aks-ops.sh stop --env dev`) or destroy it. The
+optional components add more: Front Door Premium, Service Bus Premium and
+zone-redundant PostgreSQL in staging and prod, burstable PostgreSQL and Standard
+Service Bus in dev.

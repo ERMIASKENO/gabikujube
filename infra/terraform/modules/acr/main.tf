@@ -1,30 +1,54 @@
-# Premium ACR: zone redundant, private endpoint, geo-replication, retention of
-# untagged manifests. Admin user disabled -> pushes use GitHub OIDC identity
-# (AcrPush), pulls use the kubelet identity (AcrPull). No passwords anywhere.
+# Azure Container Registry for any pricing plan:
+#  * Basic / Standard: public endpoint, protected by Entra ID and RBAC only
+#  * Premium: adds zone redundancy, geo-replication, the retention policy for
+#    untagged manifests, dedicated data endpoints and private endpoints
+# Premium-only settings are ignored on the other plans, so switching the plan
+# is a one-line change. The admin user is always disabled: pushes use the
+# GitHub OIDC identity (AcrPush), pulls use the kubelet identity (AcrPull).
+locals {
+  premium = var.sku == "Premium"
+}
+
 resource "azurerm_container_registry" "this" {
-  name                          = var.name # globally unique, alphanumeric
+  name                          = var.name
   location                      = var.location
   resource_group_name           = var.resource_group_name
-  sku                           = "Premium"
+  sku                           = var.sku
   admin_enabled                 = false
   anonymous_pull_enabled        = false
-  zone_redundancy_enabled       = true
-  data_endpoint_enabled         = true
   public_network_access_enabled = var.public_network_access_enabled
-  network_rule_bypass_option    = "AzureServices"
-  retention_policy_in_days      = 14
+  zone_redundancy_enabled       = local.premium && var.zone_redundancy_enabled
+  data_endpoint_enabled         = local.premium && var.private_endpoint_enabled
+  retention_policy_in_days      = local.premium ? var.untagged_retention_days : null
   tags                          = var.tags
 
   dynamic "georeplications" {
-    for_each = var.geo_replication_locations
+    for_each = local.premium ? var.geo_replication_locations : []
     content {
       location                = georeplications.value
-      zone_redundancy_enabled = true
+      zone_redundancy_enabled = var.zone_redundancy_enabled
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = local.premium || var.public_network_access_enabled
+      error_message = "Only the Premium plan can disable public network access: Basic and Standard registries have no private endpoint to fall back on."
+    }
+    precondition {
+      condition     = local.premium || !var.private_endpoint_enabled
+      error_message = "Private endpoints need the Premium plan."
+    }
+    precondition {
+      condition     = local.premium || length(var.geo_replication_locations) == 0
+      error_message = "Geo-replication needs the Premium plan."
     }
   }
 }
 
 resource "azurerm_private_endpoint" "acr" {
+  count = var.private_endpoint_enabled ? 1 : 0
+
   name                = "pe-${var.name}"
   location            = var.location
   resource_group_name = var.resource_group_name
@@ -45,15 +69,20 @@ resource "azurerm_private_endpoint" "acr" {
 }
 
 resource "azurerm_role_assignment" "pull" {
-  for_each             = var.pull_principal_ids # map: static keys, values may be unknown at plan
+  # map: static keys, values may be unknown at plan
+  for_each = var.pull_principal_ids
+
   scope                = azurerm_container_registry.this.id
   role_definition_name = "AcrPull"
   principal_id         = each.value
+  principal_type       = "ServicePrincipal"
 }
 
 resource "azurerm_role_assignment" "push" {
-  for_each             = var.push_principal_ids
+  for_each = var.push_principal_ids
+
   scope                = azurerm_container_registry.this.id
   role_definition_name = "AcrPush"
   principal_id         = each.value
+  principal_type       = "ServicePrincipal"
 }

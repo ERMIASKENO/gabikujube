@@ -7,10 +7,14 @@ Anything else done with kubectl gets reverted by Argo CD self-heal. That's inten
 ## Access
 
 ```bash
-az login
-az aks get-credentials -g rg-shopsphere-prod -n aks-shopsphere-prod   # private API: run from the ops VM via Bastion
-kubelogin convert-kubeconfig -l azurecli
+az login                                         # test tenant: az login --tenant <tenant>
+scripts/ops/aks-ops.sh credentials --env dev     # kubeconfig + a first `kubectl get nodes`
+scripts/ops/aks-ops.sh status --env dev          # power state, versions, node pools, add-ons
 ```
+
+`credentials` works for both sign-in models: clusters with local accounts hand out a
+client-certificate kubeconfig, Entra-enabled clusters go through `kubelogin`. A private
+API server is only reachable from inside the network (ops VM via Bastion).
 
 ## Releases
 
@@ -52,10 +56,29 @@ kubelogin convert-kubeconfig -l azurecli
 
 ## Infrastructure
 
+Layout, components and the deploy workflow are described in
+[`infra/terraform/README.md`](../infra/terraform/README.md).
+
+| Task | How |
+|---|---|
+| Deploy or change something | Actions → `terraform-deploy` → environment, `plan` first, then `apply`, components `all` or e.g. `aks,acr` |
+| Same from a laptop | `scripts/ops/tf.sh dev plan aks,acr` |
+| Check a subscription/region before deploying | `scripts/ops/aks-preflight.sh --env dev` |
+| Change node count or VM size | edit `envs/<env>.tfvars`, deploy component `aks` (never `az aks scale`: the next apply reverts it) |
+| Add a node pool | add an entry to `aks.user_node_pools` in `envs/<env>.tfvars`, deploy `aks` |
+| Roll nodes to the latest image now | `scripts/ops/aks-ops.sh node-image-upgrade --env dev` |
+| Stop / start a cluster to save cost | `scripts/ops/aks-ops.sh stop --env dev` / `start` |
+| Istio add-on minor upgrade | `scripts/ops/istio-revision.sh` (the header lists the five steps) |
+| Clean old images (Basic/Standard registry) | `scripts/ops/acr-cleanup.sh --registry <name>` (`DRY_RUN=true` first) |
+| Move an environment to another subscription | `infra/terraform/README.md`, "Changing the subscription or the region" |
+
 * Drift issue opened by `terraform-drift.yml`: codify the change (see
   `infra/terraform/examples/import-clickops`) or re-apply to revert it.
 * Node image / patch upgrades are automatic in the maintenance windows. Minor version
-  upgrades: bump `kubernetes_version` in tfvars and go dev → staging → prod.
+  upgrades: bump `kubernetes_version` in `terraform.tfvars` (shared by all environments;
+  set it in one `envs/<env>.tfvars` to move a single environment first) and deploy
+  component `aks`, dev → staging → prod. `scripts/ops/aks-ops.sh upgrades --env dev`
+  shows what the cluster can move to.
 * Front Door can't reach the origin after a Front Door change: run
   `scripts/ops/approve-frontdoor-pls.sh --node-resource-group rg-shopsphere-prod-nodes`.
 

@@ -3,18 +3,23 @@ output "vnet_id" {
 }
 
 output "subnet_ids" {
-  value = {
-    aks_nodes = azurerm_subnet.aks_nodes.id
-    pe        = azurerm_subnet.pe.id
-    pls       = azurerm_subnet.pls.id
-    postgres  = azurerm_subnet.postgres.id
-    ops       = azurerm_subnet.ops.id
-  }
+  description = "Subnet ids. Each subnet is created complete: network security group, and NAT gateway egress where it applies."
+  value       = { for key, subnet in azapi_resource.subnet : key => subnet.id }
+}
+
+output "network_security_group_ids" {
+  description = "Network security group of each subnet, to attach rules from outside the module."
+  value = merge(
+    { for key, nsg in azurerm_network_security_group.subnet : key => nsg.id },
+    { ops = azurerm_network_security_group.ops.id },
+  )
 }
 
 output "private_dns_zone_ids" {
-  description = "Map of private DNS zone name => id."
+  description = "Map of private DNS zone name => id, released once the zones are linked to the virtual network."
   value       = { for k, z in azurerm_private_dns_zone.this : k => z.id }
+
+  depends_on = [azurerm_private_dns_zone_virtual_network_link.this]
 }
 
 output "postgres_dns_zone_id" {

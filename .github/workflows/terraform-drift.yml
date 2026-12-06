@@ -1,6 +1,14 @@
 # Nightly drift detection: someone changed something in the portal, or a
 # platform default moved. Opens (or updates) one issue per environment;
 # closes it automatically once code and reality match again.
+#
+# Environments come from the repository variable TF_ENVIRONMENTS (JSON list,
+# default ["dev"]), runners from TF_RUNNERS (see terraform.yml).
+# Azure sign-in values (OIDC, no client secret). Each is read from a variable
+# first, then from a secret, at environment or repository level:
+#   client id        AZURE_CLIENT_ID
+#   tenant id        AZURE_TENANT_ID, or the secret TENANT_ID
+#   subscription id  AZURE_SUBSCRIPTION_ID, or the secret SUB_ID
 name: terraform-drift
 
 on:
@@ -12,24 +20,45 @@ permissions:
   contents: read
 
 jobs:
+  config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      azure: ${{ steps.azure.outputs.configured }}
+    steps:
+      - name: Is the Azure sign-in configured?
+        id: azure
+        env:
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
+        run: |
+          if [[ -n "${CLIENT_ID}" && -n "${TENANT_ID}" && -n "${SUBSCRIPTION_ID}" ]]; then
+            echo "configured=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "configured=false" >>"${GITHUB_OUTPUT}"
+            echo "::notice::Azure sign-in values are not set; cloud plans are skipped."
+          fi
+
   drift:
-    if: vars.AZURE_TENANT_ID != ''
+    needs: config
+    if: needs.config.outputs.azure == 'true'
     strategy:
       fail-fast: false
       matrix:
-        env: [dev, staging, prod]
-    runs-on: ${{ matrix.env == 'dev' && 'ubuntu-24.04' || format('infra-{0}', matrix.env) }}
+        env: ${{ fromJSON(vars.TF_ENVIRONMENTS || '["dev"]') }}
+    runs-on: ${{ fromJSON(vars.TF_RUNNERS || '{}')[matrix.env] || 'ubuntu-24.04' }}
     timeout-minutes: 30
-    environment: ${{ matrix.env }}-plan
+    environment: ${{ matrix.env }}${{ vars.TF_PLAN_ENVIRONMENT_SUFFIX }}
     permissions:
       contents: read
       id-token: write
       issues: write
     env:
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID || secrets.AZURE_TENANT_ID || secrets.TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || secrets.AZURE_SUBSCRIPTION_ID || secrets.SUB_ID }}
       ENV: ${{ matrix.env }}
       GH_TOKEN: ${{ github.token }}
     steps:

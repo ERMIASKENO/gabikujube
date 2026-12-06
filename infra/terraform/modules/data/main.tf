@@ -4,6 +4,25 @@
 #   ephemeral random_password -> administrator_password_wo (write-only)
 #                              -> azurerm_key_vault_secret.value_wo (write-only)
 # Rotate by bumping var.secret_version (Terraform >= 1.11).
+#
+# Landing-zone policy ("Secrets should have the specified maximum validity
+# period") refuses secrets without an expiry date, so every secret gets one:
+# var.secret_validity_days after it was issued. The issue time is recorded once
+# and renewed only when var.secret_version is bumped, so plans stay quiet.
+# Bump secret_version before the expiry date to rotate and renew.
+
+resource "terraform_data" "secret_issued" {
+  input            = plantimestamp()
+  triggers_replace = var.secret_version
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+locals {
+  secret_expiry = timeadd(terraform_data.secret_issued.output, "${var.secret_validity_days * 24}h")
+}
 
 # ----------------------------------------------------------------- PostgreSQL
 ephemeral "random_password" "pg_admin" {
@@ -67,6 +86,7 @@ resource "azurerm_key_vault_secret" "inventory_dsn" {
   name             = "inventory-database-url"
   key_vault_id     = var.key_vault_id
   content_type     = "postgresql-dsn"
+  expiration_date  = local.secret_expiry
   value_wo_version = var.secret_version
   value_wo = format(
     "postgresql://shopadmin:%s@%s:5432/inventory?sslmode=require",
@@ -121,9 +141,11 @@ resource "azapi_resource_action" "redis_keys" {
 
 # tflint-ignore: azurerm_resources_missing_prevent_destroy # derived value, regenerated on rotation
 resource "azurerm_key_vault_secret" "redis_password" {
-  name         = "cart-redis-password"
-  key_vault_id = var.key_vault_id
-  value        = azapi_resource_action.redis_keys.sensitive_output.primaryKey
+  name            = "cart-redis-password"
+  key_vault_id    = var.key_vault_id
+  content_type    = "password"
+  expiration_date = local.secret_expiry
+  value           = azapi_resource_action.redis_keys.sensitive_output.primaryKey
 }
 
 resource "azurerm_private_endpoint" "redis" {
