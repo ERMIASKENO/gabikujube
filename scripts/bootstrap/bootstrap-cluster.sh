@@ -10,7 +10,12 @@
 #   4. apply the root app-of-apps for this environment
 #   5. wait until every Application is Synced + Healthy
 #
+# The cluster is looked up in the subscription that
+# infra/terraform/stacks/platform/envs/<env>.tfvars pins, not in whatever
+# subscription the az session happens to have selected; --subscription overrides.
+#
 # Usage: bootstrap-cluster.sh --env dev --resource-group rg-shopsphere-dev --cluster aks-shopsphere-dev
+#                             [--subscription <id>]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -18,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${ROOT}/scripts/lib/common.sh"
 require_cmd az kubectl helm jq
 
-ENV_NAME="" RG="" CLUSTER=""
+ENV_NAME="" RG="" CLUSTER="" SUBSCRIPTION=""
 ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.0}"
 TIMEOUT_MIN="${TIMEOUT_MIN:-30}"
 
@@ -27,14 +32,25 @@ while [[ $# -gt 0 ]]; do
     --env) ENV_NAME="$2"; shift ;;
     --resource-group) RG="$2"; shift ;;
     --cluster) CLUSTER="$2"; shift ;;
+    --subscription) SUBSCRIPTION="$2"; shift ;;
     *) die "unknown argument $1" ;;
   esac
   shift
 done
 [[ "${ENV_NAME}" =~ ^(dev|staging|prod)$ && -n "${RG}" && -n "${CLUSTER}" ]] || die "usage: --env dev|staging|prod --resource-group RG --cluster NAME"
 
-log_info "fetching kubeconfig for ${CLUSTER}"
-az aks get-credentials --resource-group "${RG}" --name "${CLUSTER}" --overwrite-existing
+if [[ -z "${SUBSCRIPTION}" ]]; then
+  SUBSCRIPTION="$(sed -nE 's/^subscription_id[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
+    "${ROOT}/infra/terraform/stacks/platform/envs/${ENV_NAME}.tfvars" | head -n 1)"
+fi
+# empty = the subscription currently selected in the az session
+az_subscription=()
+if [[ -n "${SUBSCRIPTION}" ]]; then
+  az_subscription=(--subscription "${SUBSCRIPTION}")
+fi
+
+log_info "fetching kubeconfig for ${CLUSTER} (subscription ${SUBSCRIPTION:-selected in the az session})"
+az aks get-credentials "${az_subscription[@]}" --resource-group "${RG}" --name "${CLUSTER}" --overwrite-existing
 # Entra-enabled clusters hand out a kubeconfig that signs in through kubelogin;
 # clusters with local accounts hand out a client certificate and need nothing more.
 if kubectl config view --minify -o jsonpath='{.users[0].user.exec.command}' | grep -q kubelogin; then
@@ -45,9 +61,9 @@ fi
 # The GitOps layer is written for the AKS-managed Istio add-on. Stop here, before
 # anything is installed, if the cluster does not offer what it expects.
 log_info "checking the service mesh add-on and the Gateway API"
-mesh_mode="$(az aks show --resource-group "${RG}" --name "${CLUSTER}" --query 'serviceMeshProfile.mode' -o tsv)"
+mesh_mode="$(az aks show "${az_subscription[@]}" --resource-group "${RG}" --name "${CLUSTER}" --query 'serviceMeshProfile.mode' -o tsv)"
 [[ "${mesh_mode}" == "Istio" ]] || die "the Istio add-on is not enabled on ${CLUSTER} (service_mesh in infra/terraform)"
-mesh_revisions="$(az aks show --resource-group "${RG}" --name "${CLUSTER}" --query 'serviceMeshProfile.istio.revisions[]' -o tsv)"
+mesh_revisions="$(az aks show "${az_subscription[@]}" --resource-group "${RG}" --name "${CLUSTER}" --query 'serviceMeshProfile.istio.revisions[]' -o tsv)"
 wanted_revision="$(grep -o 'istio.io/rev: *asm-[0-9][0-9]*-[0-9][0-9]*' "${ROOT}/gitops/cluster-config/base/namespaces.yaml" | grep -o 'asm-[0-9][0-9]*-[0-9][0-9]*' | sort -u | head -n 1 || true)"
 [[ -n "${wanted_revision}" ]] || die "no istio.io/rev label found in gitops/cluster-config/base/namespaces.yaml"
 grep -qxF "${wanted_revision}" <<<"${mesh_revisions}" ||
