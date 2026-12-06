@@ -228,6 +228,10 @@ spec:
     namespace: argocd
   syncPolicy:
     automated: { prune: true, selfHeal: true }
+    # a first attempt can run ahead of the controllers it waits for
+    retry:
+      limit: 10
+      backoff: { duration: 15s, factor: 2, maxDuration: 5m }
 EOF
 }
 
