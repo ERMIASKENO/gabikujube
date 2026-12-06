@@ -1,0 +1,162 @@
+{
+  "items": [
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "root"
+      },
+      "spec": {}
+    },
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "cluster-config",
+        "deletionTimestamp": "2026-12-06T14:00:00Z",
+        "finalizers": [
+          "resources-finalizer.argocd.argoproj.io"
+        ]
+      },
+      "spec": {
+        "syncPolicy": {
+          "syncOptions": [
+            "ServerSideApply=true"
+          ],
+          "retry": {
+            "limit": 10,
+            "backoff": {
+              "duration": "15s"
+            }
+          }
+        }
+      },
+      "status": {
+        "sync": {
+          "status": "OutOfSync"
+        },
+        "health": {
+          "status": "Progressing"
+        },
+        "operationState": {
+          "phase": "Failed",
+          "message": "one or more tasks failed, reason: \"x\" denied",
+          "syncResult": {
+            "resources": [
+              {
+                "kind": "Telemetry",
+                "name": "mesh-default",
+                "status": "SyncFailed",
+                "message": "denied the request"
+              },
+              {
+                "kind": "Job",
+                "name": "hook",
+                "hookPhase": "Failed",
+                "message": "backoff"
+              },
+              {
+                "kind": "ConfigMap",
+                "name": "ok",
+                "status": "Synced"
+              }
+            ]
+          }
+        },
+        "conditions": [
+          {
+            "type": "OrphanedResourceWarning",
+            "message": "Application has 2 orphaned resources"
+          }
+        ],
+        "resources": [
+          {
+            "kind": "Namespace",
+            "name": "shop",
+            "status": "OutOfSync"
+          },
+          {
+            "kind": "Gateway",
+            "name": "shop-gateway",
+            "namespace": "istio-ingress",
+            "status": "Synced",
+            "health": {
+              "status": "Progressing",
+              "message": "waiting for address"
+            }
+          },
+          {
+            "kind": "ConfigMap",
+            "name": "x",
+            "status": "Synced",
+            "health": {
+              "status": "Healthy"
+            }
+          },
+          {
+            "kind": "Certificate",
+            "name": "c",
+            "status": "OutOfSync",
+            "health": {
+              "status": "Degraded"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "kps"
+      },
+      "spec": {
+        "syncPolicy": {
+          "syncOptions": [
+            "CreateNamespace=true",
+            "ServerSideApply=true"
+          ]
+        }
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Degraded"
+        },
+        "operationState": {
+          "phase": "Error"
+        }
+      }
+    },
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "busy"
+      },
+      "operation": {
+        "sync": {}
+      },
+      "spec": {},
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "operationState": {
+          "phase": "Failed"
+        }
+      }
+    },
+    {
+      "kind": "ApplicationSet",
+      "metadata": {
+        "name": "shop-apps",
+        "deletionTimestamp": "2026-12-06T14:00:00Z",
+        "finalizers": [
+          "foregroundDeletion"
+        ]
+      }
+    }
+  ]
+}

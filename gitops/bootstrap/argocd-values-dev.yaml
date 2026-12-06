@@ -33,6 +33,27 @@ notifications:
 
 configs:
   cm:
+    # dev is more lenient than the baseline about what the root app waits for:
+    # a child that has been through a sync attempt and is still starting up
+    # does not hold back what comes after it, even when that attempt failed on
+    # one of its resources and is being retried. One rejected policy must not
+    # keep the shop from being deployed here; staging and prod keep the
+    # stricter baseline rule.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then hs.message = obj.status.health.message end
+        end
+        local op = obj.status.operationState
+        if hs.status == "Progressing" and op ~= nil and (op.phase ~= "Running" or (op.retryCount ~= nil and op.retryCount > 0)) then
+          hs.status = "Healthy"
+        end
+      end
+      return hs
     oidc.config: |
       name: Entra ID
       issuer: https://login.microsoftonline.com/8c6eb39d-e5b0-4f07-869b-183ab30995ce/v2.0

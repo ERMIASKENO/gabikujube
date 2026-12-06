@@ -115,7 +115,8 @@ Details for every step: [`infra/terraform/README.md`](infra/terraform/README.md)
    or only the ones you name (e.g. `aks,acr`). Infrastructure is never deployed by a merge.
 5. `scripts/ops/render-platform-values.sh --env dev`: TF outputs → GitOps values (PR)
 6. `scripts/bootstrap/bootstrap-cluster.sh --env dev ...`: installs Argo CD and hands the cluster to Git
-   (first read "Istio add-on and the GitOps layer" in `infra/terraform/README.md`)
+   (first read "Istio add-on and the GitOps layer" in `infra/terraform/README.md`). Safe to run again at
+   any time; `scripts/ops/cluster-diagnose.sh` shows why something is not synced or not healthy
 7. Phase 2: switch the `edge` component on and set `frontdoor_pls_name` in tfvars, apply, then
    `scripts/ops/approve-frontdoor-pls.sh`
 

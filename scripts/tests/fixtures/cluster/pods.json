@@ -1,0 +1,175 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "namespace": "shop",
+        "name": "ok-1"
+      },
+      "status": {
+        "phase": "Running",
+        "containerStatuses": [
+          {
+            "name": "app",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "shop",
+        "name": "pending-1"
+      },
+      "status": {
+        "phase": "Pending",
+        "conditions": [
+          {
+            "type": "PodScheduled",
+            "status": "False",
+            "message": "0/4 nodes are available: 2 Insufficient cpu"
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "shop",
+        "name": "crash-1"
+      },
+      "status": {
+        "phase": "Running",
+        "initContainerStatuses": [
+          {
+            "name": "init",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "terminated": {
+                "reason": "Completed",
+                "exitCode": 0
+              }
+            }
+          }
+        ],
+        "containerStatuses": [
+          {
+            "name": "app",
+            "ready": false,
+            "restartCount": 7,
+            "state": {
+              "waiting": {
+                "reason": "CrashLoopBackOff",
+                "message": "back-off 5m0s restarting failed container"
+              }
+            },
+            "lastState": {
+              "terminated": {
+                "reason": "OOMKilled",
+                "exitCode": 137
+              }
+            }
+          },
+          {
+            "name": "istio-proxy",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "monitoring",
+        "name": "grafana-1",
+        "deletionTimestamp": "2026-12-06T14:00:00Z"
+      },
+      "status": {
+        "phase": "Pending",
+        "containerStatuses": [
+          {
+            "name": "grafana",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "waiting": {
+                "reason": "CreateContainerConfigError",
+                "message": "secret \"grafana-admin\" not found"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "shop",
+        "name": "job-ok"
+      },
+      "status": {
+        "phase": "Succeeded",
+        "containerStatuses": [
+          {
+            "name": "m",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "terminated": {
+                "reason": "Completed",
+                "exitCode": 0
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "shop",
+        "name": "job-bad"
+      },
+      "status": {
+        "phase": "Failed",
+        "reason": "DeadlineExceeded",
+        "containerStatuses": [
+          {
+            "name": "m",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "terminated": {
+                "reason": "Error",
+                "exitCode": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "namespace": "shop",
+        "name": "notready"
+      },
+      "status": {
+        "phase": "Running",
+        "containerStatuses": [
+          {
+            "name": "app",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "running": {}
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

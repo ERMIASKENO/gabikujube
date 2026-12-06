@@ -10,7 +10,13 @@ Anything else done with kubectl gets reverted by Argo CD self-heal. That's inten
 az login                                         # test tenant: az login --tenant <tenant>
 scripts/ops/aks-ops.sh credentials --env dev     # kubeconfig + a first `kubectl get nodes`
 scripts/ops/aks-ops.sh status --env dev          # power state, versions, node pools, add-ons
+scripts/ops/cluster-diagnose.sh                  # why is something not synced / not healthy? (read-only)
 ```
+
+`cluster-diagnose.sh` is the first thing to run when an application is not Synced + Healthy:
+it lists the applications with the message of their last sync and the resources that hold
+them up, the pods that are not ready with the reason, the last log lines of containers that
+crash, the gateway with its address, and the latest warning events.
 
 `credentials` works for both sign-in models: clusters with local accounts hand out a
 client-certificate kubeconfig, Entra-enabled clusters go through `kubelogin`. A private
@@ -39,6 +45,8 @@ API server is only reachable from inside the network (ops VM via Bastion).
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| Applications stay `OutOfSync`, one shows `being deleted` | an Application (or the root app) was deleted while it still had work to do; it never syncs again and whatever waits for it waits forever | run `scripts/bootstrap/bootstrap-cluster.sh` again: it ends the half-finished removal, keeps what is installed and recreates the Application from Git |
+| A namespace stays `Terminating` | an object in it still carries a finalizer; `cluster-diagnose.sh` names it | `bootstrap-cluster.sh` clears finalizers left behind by Argo CD sync hooks; anything else belongs to its own controller |
 | `503 UF/URX` at the gateway | all endpoints ejected by outlier detection, or pods not ready | `kubectl get endpoints <svc>-stable -n shop`; check readiness / DestinationRule |
 | `403 RBAC: access denied` | caller not in the service's `allowedCallers` | add the caller's SA in `gitops/apps/<svc>/values.yaml` |
 | `ImagePullBackOff` + Kyverno event | image unsigned, or not built by `_build-service.yml@main` | promote via the pipeline; never push by hand |
@@ -86,5 +94,8 @@ Layout, components and the deploy workflow are described in
 
 * PostgreSQL: point-in-time restore (35 days in prod) to a new server, then switch the
   DSN in Key Vault. Logical dumps via `scripts/linux/backup-postgres.sh` for long-term retention.
+* Deleting the `root` or `cluster-config` Application is not a way to start over: neither
+  carries a finalizer, so nothing they manage is removed. Run `bootstrap-cluster.sh` again
+  instead. An environment is removed by removing its cluster with Terraform.
 * Cluster loss: `terraform apply` + `scripts/bootstrap/bootstrap-cluster.sh`. Argo CD
   rebuilds everything from Git (target: < 1 h). Stateless by design. State lives in PaaS.
