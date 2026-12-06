@@ -1,3 +1,9 @@
 reloader:
   watchGlobally: true
   reloadOnCreate: false
+  # The services are Argo Rollouts, which Reloader leaves alone unless told
+  # otherwise: without this a rotated password reaches the Secret, the pods
+  # keep the old one, and they fail as soon as they open a new connection.
+  # How a Rollout is restarted is set on the Rollout itself
+  # (reloader.stakater.com/rollout-strategy in deploy/charts/microservice).
+  isArgoRollouts: true
