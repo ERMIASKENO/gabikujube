@@ -5,6 +5,7 @@
 #   SOURCE=git          : read the previous environment's gitops values
 #                         (staging <- dev, prod <- staging)
 # Env: TARGET (dev|staging|prod), SERVICES ("all" or comma list), SOURCE
+#      GITOPS_DIR (optional, default <repo>/gitops; the tests point it at a fixture)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,6 +14,7 @@ source "${ROOT}/scripts/lib/common.sh"
 require_env TARGET SOURCE
 require_cmd jq yq
 SERVICES="${SERVICES:-all}"
+GITOPS_DIR="${GITOPS_DIR:-${ROOT}/gitops}"
 
 previous_env() {
   case "$1" in
@@ -34,11 +36,11 @@ if [[ "${SOURCE}" == "ci-artifacts" ]]; then
   (( ${#files[@]} > 0 )) && items="$(jq -cs '.' "${files[@]}")"
 else
   from="$(previous_env "${TARGET}")"
-  for f in "${ROOT}/gitops/envs/${from}/apps/"*.yaml; do
+  for f in "${GITOPS_DIR}/envs/${from}/apps/"*.yaml; do
     svc="$(basename "${f}" .yaml)"
     wanted "${svc}" || continue
     src_digest="$(yq '.image.digest' "${f}")"
-    dst_digest="$(yq '.image.digest' "${ROOT}/gitops/envs/${TARGET}/apps/${svc}.yaml")"
+    dst_digest="$(yq '.image.digest' "${GITOPS_DIR}/envs/${TARGET}/apps/${svc}.yaml")"
     if [[ "${src_digest}" == "${dst_digest}" ]]; then
       log_info "${svc}: already at ${src_digest:0:19} in ${TARGET}, skipping"
       continue
