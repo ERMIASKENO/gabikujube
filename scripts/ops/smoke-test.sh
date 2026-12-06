@@ -13,6 +13,8 @@
 #               sku-1001 leaves the stock. The payment service is a
 #               simulator, nothing is charged. When the order is not
 #               accepted, the HTTP status and the answer are printed.
+#               An order calls five services and publishes an event: when
+#               it gets no answer in time, read the log of the order service.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -82,6 +84,7 @@ buyer="${user}-buyer"
 checkout_step="" checkout_code="" checkout_answer=""
 
 status_of() { # method path [json-body] [header] -> checkout_code; the answer goes to ${checkout_answer}
+  : > "${checkout_answer}"   # never show the answer of an earlier step
   checkout_code="$(curl -sS -o "${checkout_answer}" -w '%{http_code}' "${curl_opts[@]}" -X "$1" \
     -H 'content-type: application/json' ${4:+-H "$4"} ${3:+--data "$3"} "${BASE}$2")" || checkout_code="000"
 }
@@ -116,7 +119,11 @@ if [[ "${CHECKOUT}" == true ]]; then
     log_info "PASS signed-in checkout"
   else
     log_error "FAIL signed-in checkout at: ${checkout_step}"
-    log_error "     HTTP ${checkout_code}: $(head -c 400 "${checkout_answer}" | tr -d '\r\n')"
+    if [[ "${checkout_code}" == "000" ]]; then
+      log_error "     no answer within ${TIMEOUT}s (the reason curl gave is on the line above)"
+    else
+      log_error "     HTTP ${checkout_code}: $(head -c 400 "${checkout_answer}" | tr -d '\r\n')"
+    fi
     failures=$((failures + 1))
   fi
   http DELETE "/api/cart/${buyer}" >/dev/null 2>&1 || true

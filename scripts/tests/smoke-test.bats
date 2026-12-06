@@ -30,7 +30,11 @@ case "${!#}" in
   */api/users/register) code=201 body='{"id":"u-1"}' ;;
   */api/users/login) body="${STUB_LOGIN_BODY:-{\"accessToken\":\"stub-token\"\}}" ;;
   */api/orders)
-    if [[ "${signed_in}" == true ]]; then
+    if [[ "${signed_in}" == true && "${STUB_ORDER:-}" == hangs ]]; then
+      echo 'curl: (28) Operation timed out' >&2
+      printf '000'
+      exit 28
+    elif [[ "${signed_in}" == true ]]; then
       code="${STUB_ORDER_CODE:-201}" body="${STUB_ORDER_BODY:-{\"orderId\":\"ord_1\",\"status\":\"paid\"\}}"
     else
       code=403 body='RBAC: access denied'
@@ -132,4 +136,13 @@ refute_option() {
   [[ "${output}" == *"FAIL signed-in checkout at: sign in (user service)"* ]]
   [[ "${output}" != *"stub-token"* ]]
   refute_option 'authorization:'
+}
+
+@test "smoke-test --checkout reports an order that gets no answer, without an older answer" {
+  STUB_ORDER=hangs smoke --base-url https://shop.test --checkout --timeout 7
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL signed-in checkout at: place the order with the access token"* ]]
+  [[ "${output}" == *"no answer within 7s"* ]]
+  [[ "${output}" != *"HTTP 000"* ]]
+  [[ "${output}" != *"productId"* ]]
 }
