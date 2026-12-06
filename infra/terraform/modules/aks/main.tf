@@ -246,11 +246,8 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 resource "azapi_update_resource" "gateway_api" {
   count = var.gateway_api_enabled ? 1 : 0
 
-  type        = "Microsoft.ContainerService/managedClusters@2026-08-02-preview"
+  type        = "Microsoft.ContainerService/managedClusters@2026-03-02-preview"
   resource_id = azurerm_kubernetes_cluster.this.id
-
-  # the provider's built-in schema may not know this API version yet
-  schema_validation_enabled = false
 
   body = {
     properties = {
