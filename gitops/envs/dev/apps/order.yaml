@@ -1,8 +1,8 @@
 # Managed by CI: .github/workflows/promote.yml rewrites the image block.
 image:
   repository: acrshopspheredev.azurecr.io/shopsphere/order
-  tag: "0f3c2a9"
-  digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  tag: "2555162"
+  digest: "sha256:46fdf1d0313012d05df586d8c8159486b7821a4f7d5d5f3d51679ba3f0805882"
 serviceAccount:
   workloadIdentityClientId: "4b900e05-2b27-492e-94af-51af722a195a"   # terraform output workload_client_ids
 env:
