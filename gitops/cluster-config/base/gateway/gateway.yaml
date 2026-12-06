@@ -56,6 +56,14 @@ metadata:
   name: shop-gateway-options
   namespace: istio-ingress
 data:
+  # Gateway pods keep no state: the cluster autoscaler may move them when it
+  # removes a node (their emptyDir volumes would otherwise pin the node).
+  deployment: |
+    spec:
+      template:
+        metadata:
+          annotations:
+            cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
   horizontalPodAutoscaler: |
     spec:
       minReplicas: 3

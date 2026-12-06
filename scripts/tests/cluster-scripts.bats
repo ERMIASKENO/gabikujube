@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# scripts/bootstrap/bootstrap-cluster.sh and scripts/ops/cluster-diagnose.sh
-# against a stand-in for the cluster: kubectl, az, helm and sleep are stubs
+# scripts/bootstrap/bootstrap-cluster.sh, scripts/ops/cluster-diagnose.sh and
+# scripts/ops/refresh-secrets.sh against a stand-in for the cluster: kubectl, az, helm and sleep are stubs
 # that answer from scripts/tests/fixtures/cluster and record every call. What
 # is pinned here is what cannot be tried out without a cluster in trouble: the
 # repair of an interrupted teardown and the reading of the cluster's state.
@@ -34,7 +34,7 @@ case "$*" in
     if torn; then cat "${fx}/apps-torn.json"; else cat "${fx}/apps-healthy.json"; fi ;;
   "get applications.argoproj.io -n argocd -o json")
     n="$(count apps)"
-    if torn && { [[ "${STUB_APPS:-}" == always-torn ]] || (( n <= 2 )); }; then
+    if torn && { [[ "${STUB_APPS:-}" == always-torn ]] || (( n <= ${STUB_TORN_CALLS:-2} )); }; then
       cat "${fx}/apps-torn.json"
     else
       cat "${fx}/apps-healthy.json"
@@ -50,7 +50,19 @@ case "$*" in
   "get pods -n shop -o json") echo '{"items":[]}' ;;
   "get pods -A -o json") cat "${fx}/pods.json" ;;
   "get rollouts.argoproj.io -n shop -o json") cat "${fx}/rollouts.json" ;;
-  "get externalsecrets.external-secrets.io -A -o json") cat "${fx}/externalsecrets.json" ;;
+  "get externalsecrets.external-secrets.io -A -o json"|"get externalsecrets.external-secrets.io -n shop -o json")
+    # none: External Secrets is not installed; stuck: a refresh never happens;
+    # ready: every secret is in order. Otherwise a refresh follows the request.
+    [[ "${STUB_ES:-}" != none ]] || exit 1
+    es="$(cat "${fx}/externalsecrets.json")"
+    if [[ "${STUB_ES:-}" == ready ]]; then
+      es="$(jq '.items[].status.conditions[0].status = "True"' <<<"${es}")"
+    fi
+    if [[ -f "${STUB_STATE}/refresh-requested" && "${STUB_ES:-}" != stuck ]]; then
+      es="$(jq '.items[].status.refreshTime = "2026-12-06T16:00:00Z"' <<<"${es}")"
+    fi
+    printf '%s\n' "${es}" ;;
+  "annotate externalsecrets.external-secrets.io "*) : > "${STUB_STATE}/refresh-requested" ;;
   "get gateways.gateway.networking.k8s.io -A -o json") cat "${fx}/gateways.json" ;;
   "get gateways.gateway.networking.k8s.io shop-gateway"*) printf '20.1.2.3' ;;
   "get validatingpolicies"*) echo "error: the server doesn't have a resource type" >&2; exit 1 ;;
@@ -241,4 +253,78 @@ current log of shop job-bad m"* ]]
   run bash "${ROOT}/scripts/ops/cluster-diagnose.sh" --logs many
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"--logs takes a number"* ]]
+}
+
+@test "bootstrap refreshes the secrets first and has Argo CD look at Git afterwards" {
+  bootstrap
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"jq: error"* ]]
+  grep -q -x 'annotate externalsecrets.external-secrets.io cart-secrets -n shop force-sync=[0-9]* --overwrite' "${STUB_LOG}"
+  grep -q -x 'annotate externalsecrets.external-secrets.io user-secrets -n shop force-sync=[0-9]* --overwrite' "${STUB_LOG}"
+  (( $(line_of 'annotate externalsecrets.external-secrets.io') < $(line_of "apply -f ${ROOT}/gitops/bootstrap/root-dev.yaml") ))
+  (( $(line_of "apply -f ${ROOT}/gitops/bootstrap/root-dev.yaml") < $(line_of 'annotate applications.argoproj.io --all -n argocd argocd.argoproj.io/refresh=normal --overwrite') ))
+  # a secret that is not in order is reported and does not stop the hand-over
+  [[ "${output}" == *"shop/cart-secrets is not ready: SecretSyncedError Secret does not exist"* ]]
+  [[ "${output}" == *"cluster aks-shopsphere-dev is fully reconciled from Git"* ]]
+}
+
+@test "bootstrap gives a sync that gave up one more go when the rollout stands still" {
+  # torn for the first four reads: the start, the first round of the wait,
+  # the diagnosis and the restart that follows it
+  STUB_SCENARIO=torn STUB_TORN_CALLS=4 STALL_MIN=0 bootstrap
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"nothing has moved for 0 minutes"* ]]
+  [ "$(grep -c '^patch applications.argoproj.io kps ' "${STUB_LOG}")" -eq 2 ]
+  [[ "${output}" == *"cluster aks-shopsphere-dev is fully reconciled from Git"* ]]
+}
+
+refresh() {
+  run bash "${ROOT}/scripts/ops/refresh-secrets.sh" "$@"
+  echo "${output}"
+  echo "--- calls"
+  cat "${STUB_LOG}"
+}
+
+@test "refresh-secrets asks for every secret and is content when all are in order" {
+  STUB_ES=ready refresh
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"jq: error"* ]]
+  [[ "${output}" == *"asked External Secrets to read 2 secrets from Key Vault again"* ]]
+  [[ "${output}" == *"all secrets are refreshed from Key Vault"* ]]
+  grep -q -x 'annotate externalsecrets.external-secrets.io cart-secrets -n shop force-sync=[0-9]* --overwrite' "${STUB_LOG}"
+  grep -q -x 'annotate externalsecrets.external-secrets.io user-secrets -n shop force-sync=[0-9]* --overwrite' "${STUB_LOG}"
+}
+
+@test "refresh-secrets names a secret that is not ready after the refresh" {
+  refresh
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"shop/cart-secrets is not ready: SecretSyncedError Secret does not exist"* ]]
+  [[ "${output}" != *"shop/user-secrets is not ready"* ]]
+  [[ "${output}" != *"not refreshed within"* ]]
+}
+
+@test "refresh-secrets names the secrets that were not refreshed in time" {
+  STUB_ES=stuck refresh --timeout 10
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not refreshed within 10 seconds: shop/cart-secrets shop/user-secrets"* ]]
+}
+
+@test "refresh-secrets has nothing to do where External Secrets is not installed" {
+  STUB_ES=none refresh
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"nothing to refresh"* ]]
+  refute_call 'annotate '
+}
+
+@test "refresh-secrets keeps to one namespace when asked" {
+  STUB_ES=ready refresh --namespace shop
+  [ "${status}" -eq 0 ]
+  grep -q -F -x 'get externalsecrets.external-secrets.io -n shop -o json' "${STUB_LOG}"
+  refute_call 'get externalsecrets.external-secrets.io -A'
+}
+
+@test "refresh-secrets rejects a timeout that is not a number" {
+  refresh --timeout soon
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"--timeout takes a number of seconds"* ]]
 }

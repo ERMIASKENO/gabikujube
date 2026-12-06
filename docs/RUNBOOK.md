@@ -11,6 +11,7 @@ az login                                         # test tenant: az login --tenan
 scripts/ops/aks-ops.sh credentials --env dev     # kubeconfig + a first `kubectl get nodes`
 scripts/ops/aks-ops.sh status --env dev          # power state, versions, node pools, add-ons
 scripts/ops/cluster-diagnose.sh                  # why is something not synced / not healthy? (read-only)
+scripts/ops/refresh-secrets.sh                   # read every secret from Key Vault again now, not within the hour
 ```
 
 `cluster-diagnose.sh` is the first thing to run when an application is not Synced + Healthy:
@@ -47,6 +48,10 @@ API server is only reachable from inside the network (ops VM via Bastion).
 |---|---|---|
 | Applications stay `OutOfSync`, one shows `being deleted` | an Application (or the root app) was deleted while it still had work to do; it never syncs again and whatever waits for it waits forever | run `scripts/bootstrap/bootstrap-cluster.sh` again: it ends the half-finished removal, keeps what is installed and recreates the Application from Git |
 | A namespace stays `Terminating` | an object in it still carries a finalizer; `cluster-diagnose.sh` names it | `bootstrap-cluster.sh` clears finalizers left behind by Argo CD sync hooks; anything else belongs to its own controller |
+| A job or pod logs `password authentication failed for user "shopadmin"` | the server and the Key Vault secret hold different passwords: the apply that created the server stopped before the secret was written (the password is generated anew in every run) | rotate: bump `secret_version` in `envs/<env>.tfvars`, `scripts/ops/tf.sh <env> apply data`, then `scripts/ops/refresh-secrets.sh` (`bootstrap-cluster.sh` runs it too and starts the failed sync again) |
+| An application logs `read ECONNRESET` / `socket closed` for an Azure service right after connecting | the sidecar closes it: the port is registered as `TLS` in `istio/egress.yaml` and the client sends no server name (SNI), or the host/port is not registered at all (egress is `REGISTRY_ONLY`) | register the port as `TCP`, or make the client send SNI; add missing hosts and ports to `egress.yaml` and to the `allow-azure-paas` NetworkPolicy |
+| Gateway `Programmed=False`, `no instances found`, events `violates PodSecurity` in `istio-ingress` | the namespace enforces a Pod Security level the add-on's gateway pods do not meet | `istio-ingress` enforces `baseline` (`namespaces.yaml`); do not raise it to `restricted` |
+| Rollout `Degraded`, `InvalidSpec ... runs indefinitely` | a blue-green pre- or post-promotion analysis uses a template without an end (`count: 0`) | use a bounded template (`success-rate-window`) |
 | `503 UF/URX` at the gateway | all endpoints ejected by outlier detection, or pods not ready | `kubectl get endpoints <svc>-stable -n shop`; check readiness / DestinationRule |
 | `403 RBAC: access denied` | caller not in the service's `allowedCallers` | add the caller's SA in `gitops/apps/<svc>/values.yaml` |
 | `ImagePullBackOff` + Kyverno event | image unsigned, or not built by `_build-service.yml@main` | promote via the pipeline; never push by hand |
@@ -57,9 +62,9 @@ API server is only reachable from inside the network (ops VM via Bastion).
 
 ## Secrets
 
-* Rotate DB password: bump `secret_version` in `envs/<env>.tfvars` → PR → apply. ESO
-  refreshes within 1 h (or annotate the ExternalSecret `force-sync=$(date +%s)`), then
-  Reloader restarts pods.
+* Rotate DB password: bump `secret_version` in `envs/<env>.tfvars` → PR → apply component
+  `data` (`scripts/ops/tf.sh <env> apply data`). ESO refreshes within 1 h, or at once with
+  `scripts/ops/refresh-secrets.sh`; Reloader then restarts the pods.
 * Rotate JWT signing key: `scripts/ops/rotate-jwt-key.sh --vault kv-shopsphereprod`.
 
 ## Infrastructure

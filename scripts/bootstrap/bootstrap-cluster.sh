@@ -15,8 +15,10 @@
 #
 # Safe to run again at any time. Before it creates anything it repairs what an
 # interrupted teardown leaves behind (Applications and namespaces that are
-# stuck half-deleted), and it starts syncs again that gave up after their
-# retries.
+# stuck half-deleted). It has External Secrets read Key Vault again
+# (scripts/ops/refresh-secrets.sh), has Argo CD look at Git now rather than at
+# its next poll, and starts syncs again that gave up after their retries: once
+# at the start and once more each time the rollout comes to a standstill.
 #
 # The cluster is looked up in the subscription that
 # infra/terraform/stacks/platform/envs/<env>.tfvars pins, not in whatever
@@ -185,6 +187,12 @@ helm upgrade --install argocd argo/argo-cd --namespace argocd \
   "${values_args[@]}" \
   --wait --timeout 10m
 
+# A secret that changed in Key Vault (a rotated database password, a new signing
+# key) reaches the cluster only at the next refresh, up to an hour later. Fetch
+# the current values now, so that the syncs started below work with them.
+bash "${ROOT}/scripts/ops/refresh-secrets.sh" ||
+  log_warn "not every secret could be refreshed from Key Vault (see above); carrying on"
+
 # After such a repair the root app is started afresh: its running sync waits for
 # an Application that no longer exists. The root app carries no finalizer, so
 # deleting it removes the root app and nothing else.
@@ -199,9 +207,15 @@ fi
 log_info "applying root app-of-apps for ${ENV_NAME}"
 kubectl apply -f "${ROOT}/gitops/bootstrap/root-${ENV_NAME}.yaml"
 
+# Argo CD polls Git every few minutes; ask it to compare with Git now, so that
+# what was merged a moment ago is applied without waiting for the next poll.
+kubectl annotate applications.argoproj.io --all -n argocd argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
+
 # An automated sync that used up its retries is not attempted again until Git
 # changes. Start those again, with the options each Application asks for.
-if failed_apps="$(kubectl get applications.argoproj.io -n argocd -o json)"; then
+restart_failed_syncs() {
+  local failed_apps name patch
+  failed_apps="$(kubectl get applications.argoproj.io -n argocd -o json)" || return 0
   while IFS=$'\t' read -r name patch; do
     [[ -n "${name}" ]] || continue
     log_info "starting the failed sync of ${name} again"
@@ -216,7 +230,8 @@ if failed_apps="$(kubectl get applications.argoproj.io -n argocd -o json)"; then
                       retry: (.spec.syncPolicy.retry // {limit: 3}),
                       sync: {prune: true, syncOptions: (.spec.syncPolicy.syncOptions // [])}}} | tojson)
     ' <<<"${failed_apps}")
-fi
+}
+restart_failed_syncs
 
 diagnose() {
   log_warn "$1"
@@ -288,6 +303,8 @@ while true; do
   if [[ "${diagnosed}" != true ]] && (( now - last_change >= STALL_MIN * 60 )); then
     diagnosed=true
     diagnose "nothing has moved for ${STALL_MIN} minutes: this is what the cluster shows"
+    # a sync that ran out of retries while this script was waiting gets one more go
+    restart_failed_syncs
   fi
   sleep 20
 done

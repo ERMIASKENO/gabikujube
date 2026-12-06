@@ -1,6 +1,16 @@
 # Mesh egress is REGISTRY_ONLY (istio/mesh-config.yaml): sidecars may only reach
 # in-mesh services and the external hosts registered here. A compromised pod
 # can't exfiltrate to an arbitrary host through its sidecar.
+#
+# A port with protocol TLS is matched on the server name the client sends in
+# its TLS handshake (SNI); a connection without one matches nothing and the
+# sidecar closes it. Use TLS only where every client is known to send SNI.
+# Redis clients often do not (node-redis, used by cart, sends none unless
+# socket.servername is set; the application then logs "read ECONNRESET"), so
+# Redis is registered as plain TCP like PostgreSQL: the sidecar passes the
+# connection through to the address the pod resolved, the TLS session stays
+# end to end between application and Azure, and the namespace NetworkPolicy
+# (network-policies.yaml, allow-azure-paas) limits where those ports may go.
 apiVersion: networking.istio.io/v1
 kind: ServiceEntry
 metadata:
@@ -29,5 +39,5 @@ spec:
   ports:
     - { number: 443,   name: tls-https, protocol: TLS }
     - { number: 5671,  name: tls-amqp,  protocol: TLS }
-    - { number: 10000, name: tls-redis, protocol: TLS }
+    - { number: 10000, name: tcp-redis, protocol: TCP }
     - { number: 5432,  name: tcp-pg,    protocol: TCP }
