@@ -216,8 +216,25 @@ Order for a new cluster:
 1. `scripts/ops/tf.sh <env> apply aks` with `aks.gateway_api_enabled = true`
    (or `az aks update -g <rg> -n <cluster> --enable-gateway-api`), then wait a few
    minutes until `kubectl get gatewayclass istio` answers.
-2. `scripts/bootstrap/bootstrap-cluster.sh --env <env> --resource-group <rg> --cluster <name>`.
+2. `scripts/bootstrap/argocd-sso.sh` when the environment has a
+   `gitops/bootstrap/argocd-values-<env>.yaml` that uses single sign-on (dev does).
+3. `scripts/bootstrap/bootstrap-cluster.sh --env <env> --resource-group <rg> --cluster <name>`.
    It checks the add-on revision and the Gateway API before installing anything.
+
+### How dev is published
+
+dev has no DNS zone and no Front Door, so it differs from staging and prod:
+
+| | dev | staging, prod |
+| --- | --- | --- |
+| Gateway address | public Azure load balancer, name `shopsphere-dev-056836ea.westeurope.cloudapp.azure.com` (DNS label annotation in `gitops/cluster-config/overlays/dev`) | internal load balancer behind Front Door (the `edge` component) |
+| Certificate | self-signed (`ClusterIssuer` `selfsigned`, dev overlay); browsers warn | Let's Encrypt through the public DNS zone |
+| Node subnet | `public_ingress = { ports = [443] }` in `envs/dev.tfvars` adds the inbound rule `allow-public-ingress` | no inbound rule |
+| Argo CD | not published; `kubectl port-forward svc/argocd-server -n argocd 8080:443`, then `https://localhost:8080` | internal host name |
+| Argo CD sign-in | Entra ID single sign-on; app registration and secret from `scripts/bootstrap/argocd-sso.sh`, administrators listed by object ID in `gitops/bootstrap/argocd-values-dev.yaml` | Entra ID single sign-on, values still to be filled in |
+
+To limit who can reach the dev shop, set `public_ingress.source` to your own address
+range instead of `Internet` and apply the `network` component.
 
 Minor upgrade of the mesh (canary), in this order: add the ConfigMap for the new
 revision in `mesh-config.yaml`; add the new revision to `service_mesh.revisions` and

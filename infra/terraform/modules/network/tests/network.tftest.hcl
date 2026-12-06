@@ -29,6 +29,34 @@ run "subnet_layout" {
     condition     = length(azurerm_private_dns_zone.this) == 5
     error_message = "Expected 5 private DNS zones."
   }
+  assert {
+    condition     = length(azurerm_network_security_rule.aks_public_ingress) == 0
+    error_message = "No inbound rule may exist unless public_ingress.ports is set."
+  }
+}
+
+run "public_ingress_rule" {
+  command = plan
+  variables {
+    public_ingress = { ports = [443] }
+  }
+
+  assert {
+    condition     = length(azurerm_network_security_rule.aks_public_ingress) == 1
+    error_message = "public_ingress.ports must create one inbound rule on the node subnet."
+  }
+  assert {
+    condition     = azurerm_network_security_rule.aks_public_ingress[0].source_address_prefix == "Internet"
+    error_message = "The source defaults to Internet."
+  }
+}
+
+run "rejects_management_ports" {
+  command = plan
+  variables {
+    public_ingress = { ports = [22] }
+  }
+  expect_failures = [var.public_ingress]
 }
 
 run "rejects_non_slash16" {

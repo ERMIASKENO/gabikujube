@@ -5,7 +5,8 @@
 #      local accounts, Entra ID sign-in through kubelogin otherwise)
 #   2. check that the cluster runs the Istio add-on revision gitops/ expects
 #      and has the managed Gateway API CRDs
-#   3. install Argo CD with our values (the only Helm install done by hand)
+#   3. install Argo CD with our values (the only Helm install done by hand);
+#      single sign-on needs scripts/bootstrap/argocd-sso.sh to have run first
 #   4. apply the root app-of-apps for this environment
 #   5. wait until every Application is Synced + Healthy
 #
@@ -61,11 +62,24 @@ kubectl get gatewayclass istio >/dev/null 2>&1 ||
 
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
+# argocd-values.yaml is the baseline; argocd-values-<env>.yaml, when present,
+# overrides it for one environment (sizing, sign-in).
+values_args=(--values "${ROOT}/gitops/bootstrap/argocd-values.yaml")
+env_values="${ROOT}/gitops/bootstrap/argocd-values-${ENV_NAME}.yaml"
+if [[ -f "${env_values}" ]]; then
+  values_args+=(--values "${env_values}")
+  # single sign-on reads its client ID and secret from a Secret created by argocd-sso.sh
+  if grep -q '\$argocd-sso:' "${env_values}"; then
+    kubectl get secret argocd-sso -n argocd >/dev/null 2>&1 ||
+      die "secret argocd/argocd-sso is missing: run scripts/bootstrap/argocd-sso.sh first"
+  fi
+fi
+
 log_info "installing Argo CD chart ${ARGOCD_CHART_VERSION}"
 helm repo add argo https://argoproj.github.io/argo-helm --force-update >/dev/null
 helm upgrade --install argocd argo/argo-cd --namespace argocd \
   --version "${ARGOCD_CHART_VERSION}" \
-  --values "${ROOT}/gitops/bootstrap/argocd-values.yaml" \
+  "${values_args[@]}" \
   --wait --timeout 10m
 
 log_info "applying root app-of-apps for ${ENV_NAME}"

@@ -104,6 +104,27 @@ resource "azurerm_network_security_group" "subnet" {
   tags                = var.tags
 }
 
+# A public ingress gateway is a Kubernetes LoadBalancer service with a public
+# address. Azure delivers that traffic to the nodes with the original client
+# address, so the node subnet's NSG has to allow it; the default rules only
+# admit the virtual network and the Azure load balancer probes.
+resource "azurerm_network_security_rule" "aks_public_ingress" {
+  count = length(var.public_ingress.ports) > 0 ? 1 : 0
+
+  name                        = "allow-public-ingress"
+  resource_group_name         = var.resource_group_name
+  network_security_group_name = azurerm_network_security_group.subnet["aks_nodes"].name
+  priority                    = 200
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_address_prefix       = var.public_ingress.source
+  source_port_range           = "*"
+  destination_address_prefix  = "*"
+  destination_port_ranges     = [for port in var.public_ingress.ports : tostring(port)]
+  description                 = "Public ingress gateway of the AKS cluster"
+}
+
 resource "azapi_resource" "subnet" {
   for_each = local.subnet_names
 

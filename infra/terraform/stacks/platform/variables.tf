@@ -370,6 +370,15 @@ variable "public_host_name" {
   }
 }
 
+variable "public_ingress" {
+  description = "Opens the AKS node subnet to inbound traffic for a PUBLIC ingress gateway (a Kubernetes LoadBalancer service with a public address). Leave ports empty when the gateway is internal and published through Front Door (the edge component). source is one address prefix: Internet, a CIDR such as 203.0.113.0/24, or a service tag."
+  type = object({
+    ports  = optional(list(number), [])
+    source = optional(string, "Internet")
+  })
+  default = {}
+}
+
 variable "ingress_internal_ip" {
   description = "Static IP pinned on the ingress internal load balancer (inside the AKS node subnet). Required by the edge component."
   type        = string

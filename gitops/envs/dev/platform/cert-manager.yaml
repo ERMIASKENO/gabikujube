@@ -1,3 +1,7 @@
-serviceAccount:
-  annotations:
-    azure.workload.identity/client-id: "<dev-cert-manager-client-id>"
+# dev issues a self-signed certificate (gitops/cluster-config/overlays/dev), so
+# cert-manager needs no Azure identity here. With a real DNS zone: set
+# public_dns_zone_id in Terraform and put the cert-manager client ID from
+# `terraform output workload_client_ids` in serviceAccount.annotations.
+replicaCount: 1
+podLabels:
+  azure.workload.identity/use: "false"
