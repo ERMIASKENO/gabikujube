@@ -69,7 +69,7 @@ env_values="${ROOT}/gitops/bootstrap/argocd-values-${ENV_NAME}.yaml"
 if [[ -f "${env_values}" ]]; then
   values_args+=(--values "${env_values}")
   # single sign-on reads its client ID and secret from a Secret created by argocd-sso.sh
-  if grep -q '\$argocd-sso:' "${env_values}"; then
+  if grep -qF 'argocd-sso:oidc.azure.clientSecret' "${env_values}"; then
     kubectl get secret argocd-sso -n argocd >/dev/null 2>&1 ||
       die "secret argocd/argocd-sso is missing: run scripts/bootstrap/argocd-sso.sh first"
   fi
