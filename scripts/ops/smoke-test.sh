@@ -2,7 +2,10 @@
 # End-to-end smoke test through the real edge (Front Door -> Istio -> services).
 # Used by post-deploy.yml and by humans after an incident.
 #
-# Usage: smoke-test.sh --base-url https://shop.example.com [--timeout 10]
+# Usage: smoke-test.sh --base-url https://shop.example.com [--timeout 10] [--insecure]
+#   --insecure  accept a certificate that no public authority signed. For an
+#               environment published with a self-signed certificate (dev):
+#               the connection is still encrypted, the server is not verified.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -10,22 +13,29 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${ROOT}/scripts/lib/common.sh"
 require_cmd curl jq
 
-BASE="" TIMEOUT=10
+BASE="" TIMEOUT=10 INSECURE=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base-url) BASE="${2%/}"; shift ;;
     --timeout) TIMEOUT="$2"; shift ;;
+    --insecure) INSECURE=true ;;
     *) die "unknown argument $1" ;;
   esac
   shift
 done
 [[ -n "${BASE}" ]] || die "--base-url is required"
 
+curl_opts=(--max-time "${TIMEOUT}")
+if [[ "${INSECURE}" == true ]]; then
+  log_warn "not verifying the server certificate of ${BASE}"
+  curl_opts+=(--insecure)
+fi
+
 failures=0
 user="smoke-$(date +%s)-$RANDOM"
 
 http() { # method path [json-body]
-  curl -fsS --max-time "${TIMEOUT}" -X "$1" -H 'content-type: application/json' \
+  curl -fsS "${curl_opts[@]}" -X "$1" -H 'content-type: application/json' \
        ${3:+--data "$3"} "${BASE}$2"
 }
 
@@ -47,7 +57,7 @@ cart_round_trip() {
 recommendations() { http GET "/api/recommendations?productId=sku-1001" | jq -e '.recommendations | length > 0'; }
 orders_require_auth() {
   local code
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time "${TIMEOUT}" -X POST "${BASE}/api/orders")"
+  code="$(curl -s -o /dev/null -w '%{http_code}' "${curl_opts[@]}" -X POST "${BASE}/api/orders")"
   [[ "${code}" == "403" || "${code}" == "401" ]]
 }
 

@@ -12,6 +12,7 @@ scripts/ops/aks-ops.sh credentials --env dev     # kubeconfig + a first `kubectl
 scripts/ops/aks-ops.sh status --env dev          # power state, versions, node pools, add-ons
 scripts/ops/cluster-diagnose.sh                  # why is something not synced / not healthy? (read-only)
 scripts/ops/refresh-secrets.sh                   # read every secret from Key Vault again now, not within the hour
+scripts/ops/smoke-test.sh --base-url https://<host>   # the shop end to end through the gateway; add --insecure for dev's self-signed certificate
 ```
 
 `cluster-diagnose.sh` is the first thing to run when an application is not Synced + Healthy:
