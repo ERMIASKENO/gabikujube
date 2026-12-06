@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "root"
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "operationState": {
+          "phase": "Succeeded",
+          "message": "done"
+        }
+      }
+    },
+    {
+      "kind": "Application",
+      "metadata": {
+        "name": "cart"
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "operationState": {
+          "phase": "Succeeded",
+          "message": "done"
+        }
+      }
+    }
+  ]
+}

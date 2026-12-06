@@ -5,7 +5,7 @@ ENV ?= dev
 
 COMPONENTS ?= all
 
-.PHONY: help up down test lint validate render tf-validate tf-plan tf-apply tf-preflight aks-status smoke
+.PHONY: help up down test lint validate render tf-validate tf-plan tf-apply tf-preflight aks-status diagnose smoke
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -45,6 +45,9 @@ tf-preflight:    ## check subscription, region, quota and versions for ENV befor
 
 aks-status:      ## cluster, node pool and add-on status for ENV
 	bash scripts/ops/aks-ops.sh status --env $(ENV)
+
+diagnose:        ## why is the cluster of the current kubectl context not synced and healthy (read-only)
+	bash scripts/ops/cluster-diagnose.sh
 
 smoke:           ## smoke test an environment, e.g. make smoke ENV=staging
 	scripts/ops/smoke-test.sh --base-url https://$(if $(filter prod,$(ENV)),,$(ENV).)shop.example.com

@@ -1,0 +1,46 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "namespace": "istio-ingress",
+        "name": "shop-gateway"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Accepted",
+            "status": "True",
+            "reason": "Accepted",
+            "message": "accepted"
+          },
+          {
+            "type": "Programmed",
+            "status": "False",
+            "reason": "AddressNotAssigned",
+            "message": "waiting for the load balancer"
+          }
+        ],
+        "listeners": [
+          {
+            "name": "https",
+            "attachedRoutes": 3,
+            "conditions": [
+              {
+                "type": "ResolvedRefs",
+                "status": "False",
+                "reason": "InvalidCertificateRef",
+                "message": "secret not found"
+              },
+              {
+                "type": "Accepted",
+                "status": "True",
+                "reason": "Accepted",
+                "message": "ok"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

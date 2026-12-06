@@ -1,0 +1,37 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "default"
+      },
+      "status": {
+        "phase": "Active"
+      }
+    },
+    {
+      "metadata": {
+        "name": "shop"
+      },
+      "status": {
+        "phase": "Terminating",
+        "conditions": [
+          {
+            "type": "NamespaceDeletionDiscoveryFailure",
+            "status": "False",
+            "message": "All resources successfully discovered"
+          },
+          {
+            "type": "NamespaceContentRemaining",
+            "status": "True",
+            "message": "Some resources are remaining: jobs.batch has 1 resource instances, pods. has 2 resource instances"
+          },
+          {
+            "type": "NamespaceFinalizersRemaining",
+            "status": "True",
+            "message": "Some content in the namespace has finalizers remaining: argocd.argoproj.io/hook-finalizer in 1 resource instances"
+          }
+        ]
+      }
+    }
+  ]
+}

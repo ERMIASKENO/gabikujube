@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "cart"
+      },
+      "status": {
+        "phase": "Degraded",
+        "message": "ProgressDeadlineExceeded"
+      }
+    },
+    {
+      "metadata": {
+        "name": "frontend"
+      },
+      "status": {
+        "phase": "Healthy"
+      }
+    }
+  ]
+}

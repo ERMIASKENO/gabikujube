@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "inventory-migrate",
+        "finalizers": [
+          "argocd.argoproj.io/hook-finalizer"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "other",
+        "finalizers": [
+          "foregroundDeletion"
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "plain"
+      }
+    }
+  ]
+}
