@@ -12,7 +12,7 @@ scripts/ops/aks-ops.sh credentials --env dev     # kubeconfig + a first `kubectl
 scripts/ops/aks-ops.sh status --env dev          # power state, versions, node pools, add-ons
 scripts/ops/cluster-diagnose.sh                  # why is something not synced / not healthy? (read-only)
 scripts/ops/refresh-secrets.sh                   # read every secret from Key Vault again now, not within the hour
-scripts/ops/smoke-test.sh --base-url https://<host>   # the shop end to end through the gateway; add --insecure for dev's self-signed certificate
+scripts/ops/smoke-test.sh --base-url https://<host>   # the shop end to end through the gateway; add --insecure while the certificate is self-signed
 ```
 
 `cluster-diagnose.sh` is the first thing to run when an application is not Synced + Healthy:
@@ -51,6 +51,7 @@ API server is only reachable from inside the network (ops VM via Bastion).
 | A namespace stays `Terminating` | an object in it still carries a finalizer; `cluster-diagnose.sh` names it | `bootstrap-cluster.sh` clears finalizers left behind by Argo CD sync hooks; anything else belongs to its own controller |
 | A job or pod logs `password authentication failed for user "shopadmin"` | the server and the Key Vault secret hold different passwords: the apply that created the server stopped before the secret was written (the password is generated anew in every run) | rotate: bump `secret_version` in `envs/<env>.tfvars`, `scripts/ops/tf.sh <env> apply data`, then `scripts/ops/refresh-secrets.sh` (`bootstrap-cluster.sh` runs it too and starts the failed sync again) |
 | An application logs `read ECONNRESET` / `socket closed` for an Azure service right after connecting | the sidecar closes it: the port is registered as `TLS` in `istio/egress.yaml` and the client sends no server name (SNI), or the host/port is not registered at all (egress is `REGISTRY_ONLY`) | register the port as `TCP`, or make the client send SNI; add missing hosts and ports to `egress.yaml` and to the `allow-azure-paas` NetworkPolicy |
+| Browser says `Not secure` for the dev shop | opened by IP address (the certificate is for the name only), or Let's Encrypt has not issued yet: `kubectl get certificate,challenge -n istio-ingress` and `kubectl describe challenge -n istio-ingress` show why. It needs port 80 from the internet: `public_ingress.ports` in `envs/dev.tfvars`, the `http` listener and NetworkPolicy port in the dev overlay | open the shop by its name; fix the cause, then `kubectl delete certificate shop-tls -n istio-ingress` (Argo CD recreates it and cert-manager retries at once instead of after an hour; the old certificate stays in use meanwhile) |
 | Gateway `Programmed=False`, `no instances found`, events `violates PodSecurity` in `istio-ingress` | the namespace enforces a Pod Security level the add-on's gateway pods do not meet | `istio-ingress` enforces `baseline` (`namespaces.yaml`); do not raise it to `restricted` |
 | Rollout `Degraded`, `InvalidSpec ... runs indefinitely` | a blue-green pre- or post-promotion analysis uses a template without an end (`count: 0`) | use a bounded template (`success-rate-window`) |
 | `503 UF/URX` at the gateway | all endpoints ejected by outlier detection, or pods not ready | `kubectl get endpoints <svc>-stable -n shop`; check readiness / DestinationRule |

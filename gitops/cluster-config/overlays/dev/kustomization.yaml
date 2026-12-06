@@ -4,15 +4,18 @@ kind: Kustomization
 
 resources:
   - ../../base
+  - letsencrypt-http01.yaml
   - selfsigned-issuer.yaml
 
-# dev publishes the gateway directly on a public Azure load balancer address
-# with a self-signed certificate: no Front Door, no private link service, no
-# DNS zone. The address gets the Azure-provided name
+# dev publishes the gateway directly on a public Azure load balancer address:
+# no Front Door, no private link service, no DNS zone. The address gets the
+# Azure-provided name
 #   shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
 # (the load balancer's DNS label) and the listener has no host name, so the
-# shop answers on that name and on the bare IP address alike. The node subnet
-# is opened for it by public_ingress in infra/terraform (envs/dev.tfvars).
+# shop answers on that name and on the bare IP address alike. The certificate
+# is issued for the name only: browsers trust https://<name>/ and keep warning
+# about https://<ip address>/. The node subnet is opened for ports 80 and 443
+# by public_ingress in infra/terraform (envs/dev.tfvars).
 patches:
   - target: { kind: Gateway, name: shop-gateway }
     patch: |-
@@ -22,6 +25,27 @@ patches:
         path: /spec/infrastructure/annotations
         value:
           service.beta.kubernetes.io/azure-dns-label-name: shopsphere-dev-056836ea
+      # Port 80 exists for the certificate check of Let's Encrypt only (see
+      # letsencrypt-http01.yaml). Routes of the shop cannot attach to it: it
+      # accepts routes from this namespace alone, and everything but the
+      # check gets "404 Not Found".
+      - op: add
+        path: /spec/listeners/-
+        value:
+          name: http
+          protocol: HTTP
+          port: 80
+          allowedRoutes:
+            namespaces:
+              from: Same
+  - target: { kind: NetworkPolicy, name: gateway-ingress }
+    patch: |-
+      - op: add
+        path: /spec/ingress/0/ports/-
+        value: { port: 80, protocol: TCP }
+  # Trusted certificate from Let's Encrypt. To go back to a self-signed one
+  # (for example when public_ingress no longer admits the internet on port
+  # 80), set the issuer name below to "selfsigned".
   - target: { kind: Certificate, name: shop-tls }
     patch: |-
       - op: replace
@@ -29,13 +53,14 @@ patches:
         value: shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
       - op: replace
         path: /spec/issuerRef/name
-        value: selfsigned
+        value: letsencrypt-http01
   - target: { kind: RequestAuthentication, name: shop-jwt }
     patch: |-
       - op: replace
         path: /spec/jwtRules/0/issuer
         value: https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
-  # no Let's Encrypt in dev (it needs a public DNS zone)
+  # the Let's Encrypt issuer of the base proves ownership through a public DNS
+  # zone (DNS-01), which dev does not have; dev uses letsencrypt-http01
   - patch: |-
       $patch: delete
       apiVersion: cert-manager.io/v1
