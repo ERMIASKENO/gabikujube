@@ -1,7 +1,7 @@
 # Managed by CI: .github/workflows/promote.yml rewrites the image block.
 image:
   repository: acrshopspheredev.azurecr.io/shopsphere/user
-  tag: "2555162"
-  digest: "sha256:387ff299e382cbfe385f910ddec567479f8290ad21666fd300a5115a3da44ded"
+  tag: "4a193a3"
+  digest: "sha256:036b03554662b8efb5979e94bdecfaf99b85d49995aa3bd5c41a88cffc4250ce"
 env:
   JWT_ISSUER: https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
