@@ -12,6 +12,8 @@ setup() {
 # Answers by URL (the last argument). Called with "-o <file>" it behaves like
 # "curl -o <file> -w '%{http_code}'": the answer goes to the file, the HTTP
 # status to stdout. Orders are accepted only with the token the login returns.
+# A sign-in with the password "not-the-password" is answered 401 as often as
+# STUB_LIMIT_AFTER says (5 unless set) and 429 from then on.
 echo "$*" >> "${STUB_LOG}"
 out="" signed_in=false previous=""
 for arg in "$@"; do
@@ -28,7 +30,18 @@ case "${!#}" in
     body='{"items":[{"productId":"sku-1001","quantity":1}]}' ;;
   */api/recommendations*) body='{"recommendations":["sku-1002"]}' ;;
   */api/users/register) code=201 body='{"id":"u-1"}' ;;
-  */api/users/login) body="${STUB_LOGIN_BODY:-{\"accessToken\":\"stub-token\"\}}" ;;
+  */api/users/login)
+    if [[ "$*" == *not-the-password* ]]; then
+      if [[ -n "${STUB_GUESS_CODE:-}" ]]; then
+        code="${STUB_GUESS_CODE}" body='{"error":"account store unavailable"}'
+      elif (( $(grep -c -- 'not-the-password' "${STUB_LOG}") > ${STUB_LIMIT_AFTER:-5} )); then
+        code=429 body='{"error":"too many sign-in attempts for this account, try again later"}'
+      else
+        code=401 body='{"error":"invalid credentials"}'
+      fi
+    else
+      body="${STUB_LOGIN_BODY:-{\"accessToken\":\"stub-token\"\}}"
+    fi ;;
   */api/orders/*)
     if [[ "${signed_in}" == true ]]; then
       code="${STUB_READ_CODE:-200}" body="${STUB_READ_BODY:-{\"orderId\":\"ord_1\",\"status\":\"paid\"\}}"
@@ -166,4 +179,37 @@ refute_option() {
   [[ "${output}" == *"no answer within 7s"* ]]
   [[ "${output}" != *"HTTP 000"* ]]
   [[ "${output}" != *"productId"* ]]
+}
+
+@test "smoke-test --sign-in-limit passes when wrong sign-ins are refused after the limit" {
+  smoke --base-url https://shop.test --sign-in-limit
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PASS sign-in limit (refused after 5 attempts)"* ]]
+  [[ "${output}" == *"all smoke checks passed against https://shop.test"* ]]
+  # five counted attempts and the one that was refused, all for an address without an account
+  [ "$(grep -c -E -- '--data \{"email":"smoke-[0-9-]+-guess@smoke.invalid","password":"not-the-password"\} https://shop.test/api/users/login$' "${STUB_LOG}")" -eq 6 ]
+  refute_option '/api/users/register'
+  refute_option 'authorization:'
+}
+
+@test "smoke-test --sign-in-limit fails when wrong sign-ins are never refused" {
+  STUB_LIMIT_AFTER=1000 smoke --base-url https://shop.test --sign-in-limit
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL sign-in limit: 30 wrong sign-ins in a row were all answered with 401, none with 429"* ]]
+  [[ "${output}" == *"1 smoke check(s) failed against https://shop.test"* ]]
+  [ "$(grep -c -- 'not-the-password' "${STUB_LOG}")" -eq 30 ]
+}
+
+@test "smoke-test --sign-in-limit reports an answer that is neither counted nor refused" {
+  STUB_GUESS_CODE=503 smoke --base-url https://shop.test --sign-in-limit
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *'FAIL sign-in limit: after 0 counted attempts the answer was HTTP 503: {"error":"account store unavailable"}'* ]]
+  [ "$(grep -c -- 'not-the-password' "${STUB_LOG}")" -eq 1 ]
+}
+
+@test "smoke-test --checkout --sign-in-limit orders first and then checks the limit" {
+  smoke --base-url https://shop.test --checkout --sign-in-limit
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PASS signed-in checkout"*"PASS sign-in limit (refused after 5 attempts)"* ]]
+  [[ "${output}" != *"stub-token"* ]]
 }

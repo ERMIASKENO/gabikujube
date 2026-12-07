@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryStore, postgresStore, poolOptions, SCHEMA } from '../src/store.js';
+import { memoryStore, postgresAttempts, postgresStore, poolOptions, SCHEMA } from '../src/store.js';
 
 const ada = { id: '6f1c2a0e-0000-4000-8000-000000000001', email: 'Ada@Shop.io', name: 'Ada', hash: 'salt:key' };
 
@@ -93,4 +93,78 @@ test('pool options: a value that is not a database URL is refused without repeat
       return true;
     });
   }
+});
+
+// ---------------------------------------------------------------- sign-in attempts per account
+
+const KEY = 'a'.repeat(64);
+
+test('memory store: every counter of one store shares the numbers, and a window ends', async () => {
+  const store = memoryStore();
+  const one = store.attempts();
+  const other = store.attempts();
+  one.init({ windowMs: 500 });
+  other.init({ windowMs: 500 });
+  assert.equal((await one.increment(KEY)).totalHits, 1);
+  const second = await other.increment(KEY);
+  assert.equal(second.totalHits, 2);
+  assert.ok(second.resetTime instanceof Date && second.resetTime > new Date());
+  assert.equal((await one.increment('b'.repeat(64))).totalHits, 1, 'another account has its own count');
+  await other.resetKey(KEY);
+  assert.equal((await one.increment(KEY)).totalHits, 1, 'cleared by a successful sign-in');
+  await new Promise((resolve) => { setTimeout(resolve, 550); });
+  assert.equal((await other.increment(KEY)).totalHits, 1, 'a new window starts at one');
+});
+
+test('postgres store: the accounts table and the attempts table are prepared together', () => {
+  assert.ok(SCHEMA.some((statement) => /CREATE TABLE IF NOT EXISTS sign_in_attempts/.test(statement)));
+});
+
+test('postgres attempts: one statement counts, with the window in seconds and the clock of the database', async () => {
+  const ends = new Date('2030-01-01T00:15:00Z');
+  const pool = fakePool([{ rows: [{ attempts: 3, expires_at: ends }] }]);
+  const counter = postgresStore(pool).attempts();
+  counter.init({ windowMs: 900_000 });
+  assert.deepEqual(await counter.increment(KEY), { totalHits: 3, resetTime: ends });
+  assert.equal(pool.seen.length, 1);
+  assert.match(pool.seen[0].text, /^INSERT INTO sign_in_attempts .* ON CONFLICT \(account_key\) DO UPDATE SET .* RETURNING attempts, expires_at$/);
+  assert.match(pool.seen[0].text, /now\(\) \+ \$2::double precision \* interval '1 second'/);
+  assert.doesNotMatch(pool.seen[0].text, /\$3/);
+  assert.deepEqual(pool.seen[0].values, [KEY, 900]);
+});
+
+test('postgres attempts: clearing and taking one back name the account only', async () => {
+  const pool = fakePool();
+  const counter = postgresAttempts(pool);
+  await counter.resetKey(KEY);
+  await counter.decrement(KEY);
+  assert.equal(pool.seen[0].text, 'DELETE FROM sign_in_attempts WHERE account_key = $1');
+  assert.equal(pool.seen[1].text, 'UPDATE sign_in_attempts SET attempts = attempts - 1 WHERE account_key = $1 AND attempts > 0');
+  assert.deepEqual(pool.seen.map((s) => s.values), [[KEY], [KEY]]);
+});
+
+test('postgres attempts: a database that cannot answer means 503, with the reason kept for the log', async () => {
+  const counter = postgresAttempts(fakePool([new Error('relation "sign_in_attempts" does not exist')]));
+  await assert.rejects(counter.increment(KEY), (error) => {
+    assert.equal(error.status, 503);
+    assert.equal(error.message, 'account store unavailable');
+    assert.match(error.cause.message, /does not exist/);
+    return true;
+  });
+});
+
+test('postgres attempts: rows whose window is over are removed every ten minutes, not with every attempt', async () => {
+  let now = 1_800_000_000_000;
+  const row = { rows: [{ attempts: 1, expires_at: new Date(now) }] };
+  const pool = fakePool([row, row, row, { rowCount: 7 }, row]);
+  const counter = postgresAttempts(pool, () => now);
+  await counter.increment(KEY);
+  now += 9 * 60_000;
+  await counter.increment(KEY);
+  assert.equal(pool.seen.length, 2, 'nothing removed yet');
+  now += 60_000;
+  await counter.increment(KEY);
+  assert.equal(pool.seen[3].text, 'DELETE FROM sign_in_attempts WHERE expires_at <= now()');
+  await counter.increment(KEY);
+  assert.equal(pool.seen.length, 5, 'and not again right away');
 });

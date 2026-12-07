@@ -3,8 +3,14 @@ gateway:
   paths: ["/api/users", "/.well-known"]
 env:
   JWT_ISSUER: https://shop.example.com
+# Sign-in is limited: 5 attempts per account in 15 minutes (counted in the
+# database, shared by all replicas) and 120 requests per caller address a
+# minute (a ceiling kept by each replica); apps/user/src/limits.js and
+# docs/RUNBOOK.md "Sign-in limits". An environment changes a limit under env:
+# in gitops/envs/<env>/apps/user.yaml, as text ("10"): SIGN_IN_ATTEMPTS,
+# SIGN_IN_WINDOW_MINUTES, CALLER_REQUESTS_PER_MINUTE, TRUSTED_PROXY_HOPS.
 # Accounts are kept in PostgreSQL (database "users"); the service creates its
-# table when it starts and is not ready before that.
+# tables when it starts and is not ready before that.
 secretEnv:
   - { name: JWT_PRIVATE_JWK, key: JWT_PRIVATE_JWK }
   - { name: DATABASE_URL, key: DATABASE_URL }
