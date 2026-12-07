@@ -160,8 +160,10 @@ test('an account takes five sign-in attempts in fifteen minutes; after that not 
     assert.ok(wait > 0 && wait <= 900, `Retry-After says ${wait} seconds`);
     // one line in the log per account and window, and never the address
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /sign-in attempts limit reached for an account/);
-    assert.equal(lines[0].toLowerCase().includes('shop.io'), false);
+    const line = JSON.parse(lines[0]);
+    assert.equal(line.msg, 'sign-in attempts limit reached for an account');
+    assert.deepEqual(Object.keys(line).sort(), ['account', 'level', 'msg', 'service']);
+    assert.match(line.account, /^[0-9a-f]{12}$/, 'a short hash stands for the account');
     assert.match(await (await app.call('/metrics')).text(), /user_logins_total\{result="limited"\} 3/);
   } finally {
     app.stop();
