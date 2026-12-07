@@ -9,3 +9,15 @@ config:
           - key: kubernetes.io/metadata.name
             operator: NotIn
             values: [kube-system, kyverno]
+# Kyverno 1.19.2 and later add the webhook protect-generation-labels, which
+# guards the labels on resources made by generate policies. It matches every
+# API group and resource and fails closed, and AKS refuses to stop or start a
+# cluster that has such a webhook (scripts/ops/pause-resume.sh pause ends with
+# "The managed cluster has the following webhooks, that might prevent
+# stop/start cluster operations").
+# No policy here generates resources (gitops/cluster-config/base/policies),
+# so the webhook guards nothing. Switch it back on together with the first
+# generate policy, and expect the cluster stop to be refused again then.
+features:
+  protectGenerationLabels:
+    enabled: false
