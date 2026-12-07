@@ -186,6 +186,7 @@ Azure access.
 | `scripts/ops/aks-preflight.sh` | before a first deploy or a move: access, providers, sizes, quota, versions |
 | `scripts/ops/tf.sh` | plan / apply / destroy / output for an environment from a laptop |
 | `scripts/ops/aks-ops.sh` | status, credentials, upgrades, node-image-upgrade, stop, start, rotate-certs |
+| `scripts/ops/pause-resume.sh` | pause an environment to save cost (cluster, then PostgreSQL) and bring it back (PostgreSQL, then cluster), with a check after every step; `status` shows where it stands |
 | `scripts/ops/istio-revision.sh` | Istio add-on revisions: what a region offers, status, canary upgrade |
 | `scripts/ops/acr-cleanup.sh` | delete old and untagged images (the Standard plan has no retention policy) |
 | `scripts/bootstrap/tf-backend.sh` | state storage |
