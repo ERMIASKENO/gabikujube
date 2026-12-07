@@ -53,6 +53,7 @@ API server is only reachable from inside the network (ops VM via Bastion).
 | A namespace stays `Terminating` | an object in it still carries a finalizer; `cluster-diagnose.sh` names it | `bootstrap-cluster.sh` clears finalizers left behind by Argo CD sync hooks; anything else belongs to its own controller |
 | A job or pod logs `password authentication failed for user "shopadmin"` | the server and the Key Vault secret hold different passwords: the apply that created the server stopped before the secret was written (the password is generated anew in every run) | rotate: bump `secret_version` in `envs/<env>.tfvars`, `scripts/ops/tf.sh <env> apply data`, then `scripts/ops/refresh-secrets.sh` (`bootstrap-cluster.sh` runs it too and starts the failed sync again) |
 | An application logs `read ECONNRESET` / `socket closed` for an Azure service right after connecting | the sidecar closes it: the port is registered as `TLS` in `istio/egress.yaml` and the client sends no server name (SNI), or the host/port is not registered at all (egress is `REGISTRY_ONLY`) | register the port as `TCP`, or make the client send SNI; add missing hosts and ports to `egress.yaml` and to the `allow-azure-paas` NetworkPolicy |
+| The dev shop does not open: the browser waits and reports a timeout, or the smoke test says `no answer within 10s` at its first check | the address you come from is not admitted: `public_ingress.sources` in `envs/dev.tfvars` lists who may reach the shop, and your public address changed or you run from another place (Azure Cloud Shell has a different address in every session). Port 80 still answers (`404`), port 443 does not | see "Who can reach the dev shop" below: put the new address in `sources` or set it back to `["Internet"]`, merge, deploy `network` |
 | Browser says `Not secure` for the dev shop | opened by IP address (the certificate is for the name only), or Let's Encrypt has not issued yet: `kubectl get certificate,challenge -n istio-ingress` and `kubectl describe challenge -n istio-ingress` show why. It needs port 80 from the internet: `public_ingress.ports` in `envs/dev.tfvars`, the `http` listener and NetworkPolicy port in the dev overlay | open the shop by its name; fix the cause, then `kubectl delete certificate shop-tls -n istio-ingress` (Argo CD recreates it and cert-manager retries at once instead of after an hour; the old certificate stays in use meanwhile) |
 | Checkout answers `/api/orders -> 403` (or the smoke test fails at `place the order`) | orders need the access token of the user service; the gateway refuses the request without one (`require-jwt-for-orders`) and answers `401` for a token it cannot verify. The shop page asks for a sign-in before it orders; a page that still shows the bare `403` is an old frontend image. | publish the frontend (`images` workflow, service `frontend`) and merge its pull request; for `401` compare `JWT_ISSUER` in `gitops/envs/<env>/apps/user.yaml` with the issuer of `shop-jwt` in the overlay, and see `istio/jwks-access.yaml` for how the gateway gets the keys. `smoke-test.sh --checkout` names the step and prints the answer |
 | Orders are placed but nothing reaches `notification`; the `order` log shows `event not published` | the order service could not hand its `OrderPlaced` event to Service Bus. Checkout does not wait for that: the event is sent in the background, so the customer still gets the order. The log line gives the reason and the whole event. `Service Bus did not take it`: the bus refused it or did not answer (15 seconds per attempt, retried by its client). In dev Service Bus has no private endpoint (Standard tier) and is reached on its public address, port 5671, which the `allow-azure-paas` NetworkPolicy must admit (dev overlay); elsewhere check the private endpoint, its DNS zone and the `Azure Service Bus Data Sender` role of the order identity. `1000 events are already waiting for Service Bus`: it has been unreachable for a while. `the service stopped before its turn`: a pod ended with events still waiting (it keeps sending for 10 seconds). Numbers: `order_events_total{result="sent"\|"failed"\|"dropped"}` and `order_events_waiting` | fix the path. The orders themselves are complete (stored, paid, cart emptied); an event that was given up is not sent again by itself, the log line holds what it said. The subscription `notification` of topic `order-events` shows whether events arrive. `kubectl logs -n shop -l app.kubernetes.io/name=order -c app --tail=-1 \| grep "order events"` shows where a pod sends them |
@@ -103,6 +104,44 @@ The user service limits sign-in itself (`apps/user/src/limits.js`); both limits 
 * Someone who knows an address can keep its owner out by failing five times every
   fifteen minutes. That is the price of counting per account; nothing is lost and the
   count ends by itself.
+
+## Who can reach the dev shop
+
+dev publishes the shop on a public address. Who may open it is one line in
+`infra/terraform/stacks/platform/envs/dev.tfvars`:
+
+```hcl
+public_ingress = {
+  ports          = [80, 443]
+  sources        = ["Internet"]          # everyone
+  internet_ports = [80]
+}
+```
+
+| Task | How |
+|---|---|
+| Limit the shop to your own address | `sources = ["203.0.113.7/32"]` (your public IPv4 address; several entries are allowed), merge, then Actions → `terraform-deploy` → `dev`, `apply`, components `network` (or `scripts/ops/tf.sh dev apply network`) |
+| Open it to everyone again | `sources = ["Internet"]`, merge, deploy `network` the same way |
+| Your address changed and the shop no longer opens | put the new address in `sources`, merge, deploy `network`; none of this needs the shop to be reachable |
+| See what is in force | `az network nsg rule list --subscription <subscription id> -g rg-shopsphere-dev --nsg-name nsg-aks-nodes-shopsphere-dev -o table`: `allow-public-ingress` shows the admitted source |
+
+* It is a rule on the node subnet (`allow-public-ingress`), applied by Terraform within
+  about a minute. Nothing in the cluster changes and no pod restarts.
+* An address that is not admitted gets no answer at all: the browser waits and then
+  reports a timeout, not an error page.
+* Port 80 stays open to everyone (`internet_ports`, rule `allow-public-ingress-internet`):
+  Let's Encrypt checks the name there before it renews the certificate, and the gateway
+  answers nothing else on that port. Without it the certificate would run out after
+  three months.
+* What stops working from outside while the shop is limited: everything that opens
+  `https://<host>/` from an address that is not listed. That includes
+  `smoke-test.sh` from Azure Cloud Shell (its address is different in every session):
+  run it from a listed address, or open the shop for the time of the test.
+* What is not limited by this: the cluster API (`aks.api_authorized_ip_ranges`, empty
+  in dev, so `kubectl` works from anywhere with credentials) and the services inside
+  the cluster, which never go through this rule.
+* The file is in the repository: an address written into it can be read by everyone
+  who can read the repository.
 
 ## Secrets
 

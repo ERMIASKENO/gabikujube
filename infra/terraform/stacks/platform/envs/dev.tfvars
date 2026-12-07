@@ -113,12 +113,19 @@ ci_principal_id = ""
 # Let's Encrypt checks over port 80 that the name belongs to this gateway
 # before it issues or renews the certificate (HTTP-01, see
 # gitops/cluster-config/overlays/dev). The gateway serves nothing else there.
-# To limit who can reach the shop, set source to your own range, e.g.
-# source = "203.0.113.0/24"; Let's Encrypt then cannot reach port 80 either
-# and the certificate goes back to self-signed (dev overlay, issuerRef).
+#
+# Who can open the shop is sources:
+#   sources = ["Internet"]          everyone
+#   sources = ["203.0.113.7/32"]    only that address (several are allowed)
+# Change the line, merge, then deploy the network component (terraform-deploy
+# workflow: dev, apply, network; or scripts/ops/tf.sh dev apply network). The
+# same way back opens the shop again. Nothing in the cluster changes.
+# internet_ports keeps port 80 open to everyone while 443 is limited, so the
+# certificate keeps renewing. See "Who can reach the dev shop" in docs/RUNBOOK.md.
 public_ingress = {
-  ports  = [80, 443]
-  source = "Internet"
+  ports          = [80, 443]
+  sources        = ["178.43.242.96/32"]
+  internet_ports = [80]
 }
 
 # Only used by the edge component (Front Door in front of an internal gateway).
