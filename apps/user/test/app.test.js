@@ -161,7 +161,7 @@ test('an account takes five sign-in attempts in fifteen minutes; after that not 
     // one line in the log per account and window, and never the address
     assert.equal(lines.length, 1);
     assert.match(lines[0], /sign-in attempts limit reached for an account/);
-    assert.doesNotMatch(lines[0], /shop\.io/i);
+    assert.equal(lines[0].toLowerCase().includes('shop.io'), false);
     assert.match(await (await app.call('/metrics')).text(), /user_logins_total\{result="limited"\} 3/);
   } finally {
     app.stop();
