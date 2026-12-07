@@ -371,10 +371,12 @@ variable "public_host_name" {
 }
 
 variable "public_ingress" {
-  description = "Opens the AKS node subnet to inbound traffic for a PUBLIC ingress gateway (a Kubernetes LoadBalancer service with a public address). Leave ports empty when the gateway is internal and published through Front Door (the edge component). source is one address prefix: Internet, a CIDR such as 203.0.113.0/24, or a service tag."
+  description = "Opens the AKS node subnet to inbound traffic for a PUBLIC ingress gateway (a Kubernetes LoadBalancer service with a public address). Leave ports empty when the gateway is internal and published through Front Door (the edge component). sources says who may reach the ports: [\"Internet\"] for everyone, or your own IPv4 addresses and ranges such as [\"203.0.113.7/32\"]. internet_ports stay open to everyone while the other ports are limited to sources. The network module checks the values; source (one prefix) was replaced by sources and is refused."
   type = object({
-    ports  = optional(list(number), [])
-    source = optional(string, "Internet")
+    ports          = optional(list(number), [])
+    sources        = optional(list(string), ["Internet"])
+    internet_ports = optional(list(number), [])
+    source         = optional(string)
   })
   default = {}
 }

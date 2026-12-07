@@ -108,8 +108,20 @@ resource "azurerm_network_security_group" "subnet" {
 # address. Azure delivers that traffic to the nodes with the original client
 # address, so the node subnet's NSG has to allow it; the default rules only
 # admit the virtual network and the Azure load balancer probes.
+#
+# Who is admitted is public_ingress.sources: everyone ("Internet"), or a list
+# of addresses. With a list, the ports named in internet_ports get a rule of
+# their own that still admits everyone (port 80, where Let's Encrypt checks
+# the name before it renews the certificate); the other ports are for the
+# listed addresses only.
+locals {
+  ingress_for_everyone   = anytrue([for entry in var.public_ingress.sources : contains(["internet", "*", "0.0.0.0/0"], lower(entry))])
+  ingress_internet_ports = [for port in var.public_ingress.ports : port if !local.ingress_for_everyone && contains(var.public_ingress.internet_ports, port)]
+  ingress_source_ports   = [for port in var.public_ingress.ports : port if !contains(local.ingress_internet_ports, port)]
+}
+
 resource "azurerm_network_security_rule" "aks_public_ingress" {
-  count = length(var.public_ingress.ports) > 0 ? 1 : 0
+  count = length(local.ingress_source_ports) > 0 ? 1 : 0
 
   name                        = "allow-public-ingress"
   resource_group_name         = var.resource_group_name
@@ -118,11 +130,29 @@ resource "azurerm_network_security_rule" "aks_public_ingress" {
   direction                   = "Inbound"
   access                      = "Allow"
   protocol                    = "Tcp"
-  source_address_prefix       = var.public_ingress.source
+  source_address_prefix       = length(var.public_ingress.sources) == 1 ? var.public_ingress.sources[0] : null
+  source_address_prefixes     = length(var.public_ingress.sources) > 1 ? var.public_ingress.sources : null
   source_port_range           = "*"
   destination_address_prefix  = "*"
-  destination_port_ranges     = [for port in var.public_ingress.ports : tostring(port)]
+  destination_port_ranges     = [for port in local.ingress_source_ports : tostring(port)]
   description                 = "Public ingress gateway of the AKS cluster"
+}
+
+resource "azurerm_network_security_rule" "aks_public_ingress_internet" {
+  count = length(local.ingress_internet_ports) > 0 ? 1 : 0
+
+  name                        = "allow-public-ingress-internet"
+  resource_group_name         = var.resource_group_name
+  network_security_group_name = azurerm_network_security_group.subnet["aks_nodes"].name
+  priority                    = 210
+  direction                   = "Inbound"
+  access                      = "Allow"
+  protocol                    = "Tcp"
+  source_address_prefix       = "Internet"
+  source_port_range           = "*"
+  destination_address_prefix  = "*"
+  destination_port_ranges     = [for port in local.ingress_internet_ports : tostring(port)]
+  description                 = "Ports of the public ingress gateway that stay open to everyone"
 }
 
 resource "azapi_resource" "subnet" {

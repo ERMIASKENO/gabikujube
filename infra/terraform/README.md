@@ -233,10 +233,13 @@ dev has no DNS zone and no Front Door, so it differs from staging and prod:
 | Argo CD | not published; `kubectl port-forward svc/argocd-server -n argocd 8080:443`, then `https://localhost:8080` | internal host name |
 | Argo CD sign-in | Entra ID single sign-on; app registration and secret from `scripts/bootstrap/argocd-sso.sh`, administrators listed by object ID in `gitops/bootstrap/argocd-values-dev.yaml` | Entra ID single sign-on, values still to be filled in |
 
-To limit who can reach the dev shop, set `public_ingress.source` to your own address
-range instead of `Internet` and apply the `network` component. Let's Encrypt can then
-no longer reach port 80 to renew the certificate: switch the `shop-tls` Certificate
-to the `selfsigned` issuer in the dev overlay at the same time.
+To limit who can reach the dev shop, set `public_ingress.sources` in `envs/dev.tfvars`
+to your own addresses instead of `["Internet"]` and apply the `network` component;
+the same way back opens it again. `internet_ports = [80]` keeps port 80 open to
+everyone meanwhile (a second rule, `allow-public-ingress-internet`), so Let's Encrypt
+can still renew the certificate; the gateway serves nothing but that check there.
+Steps and what stops working from outside: "Who can reach the dev shop" in
+`docs/RUNBOOK.md`.
 
 dev also runs a smaller set of add-ons: `exclude.dev` in
 `gitops/platform/components.yaml` leaves out Loki (pod logs are in Container
