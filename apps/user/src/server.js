@@ -1,4 +1,5 @@
 import { createApp, loadKeys } from './app.js';
+import { limitsFromEnv } from './limits.js';
 import { memoryStore, postgresStore, poolOptions } from './store.js';
 
 const log = (level, msg, extra = {}) => console.log(JSON.stringify({ level, msg, service: 'user', ...extra }));
@@ -16,8 +17,16 @@ async function openStore() {
 }
 
 const state = { ready: false, stopping: false };
+const limits = limitsFromEnv();
 const store = await openStore();
-const app = createApp({ keys: await loadKeys(), state, store });
+const app = createApp({ keys: await loadKeys(), state, store, limits });
+log('info', 'sign-in limits', {
+  attemptsPerAccount: limits.signInAttempts,
+  windowMinutes: limits.signInWindowMs / 60_000,
+  requestsPerCallerPerMinute: limits.callerRequests,
+  proxyHops: limits.proxyHops,
+  countedIn: store.kind,
+});
 const server = app.listen(Number(process.env.PORT ?? 8080), () => log('info', 'starting'));
 
 process.on('SIGTERM', () => {

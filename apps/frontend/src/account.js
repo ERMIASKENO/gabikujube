@@ -39,6 +39,7 @@ export function accountMessage(error) {
     case 401: return 'Wrong e-mail or password. New here? Choose "Create account".';
     case 409: return 'This e-mail already has an account. Choose "Sign in".';
     case 422: return 'Enter a valid e-mail and a password of at least 10 characters.';
+    case 429: return 'Too many attempts. Wait a few minutes, then try again.';
     default: return `Sign-in failed: ${error?.message ?? 'unknown error'}`;
   }
 }

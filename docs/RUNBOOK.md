@@ -14,6 +14,7 @@ scripts/ops/cluster-diagnose.sh                  # why is something not synced /
 scripts/ops/refresh-secrets.sh                   # read every secret from Key Vault again now, not within the hour
 scripts/ops/smoke-test.sh --base-url https://<host>   # the shop end to end through the gateway; add --insecure while the certificate is self-signed
 scripts/ops/smoke-test.sh --base-url https://<host> --checkout   # the same, plus one real order: new account, sign-in, cart, checkout, order read back (uses one unit of sku-1001)
+scripts/ops/smoke-test.sh --base-url https://<host> --sign-in-limit   # the same, plus: wrong sign-ins are refused with 429 after the limit (no account is touched); combines with --checkout
 ```
 
 `cluster-diagnose.sh` is the first thing to run when an application is not Synced + Healthy:
@@ -57,6 +58,8 @@ API server is only reachable from inside the network (ops VM via Bastion).
 | Checkout hangs and ends in `504`, or the smoke test says `no answer within 10s` at `place the order` | the order service publishes its event to Service Bus before it answers, and cannot reach it: `kubectl logs -n shop -l app.kubernetes.io/name=order --all-containers --tail=50` shows `failed to publish event`. In dev Service Bus has no private endpoint (Standard tier) and is reached on its public address, port 5671, which the `allow-azure-paas` NetworkPolicy must admit (dev overlay); elsewhere check the private endpoint, its DNS zone and the `Azure Service Bus Data Sender` role of the order identity | fix the path; the order itself was taken (paid, cart emptied), only the event and the answer were lost. The subscription `notification` of topic `order-events` shows whether events arrive |
 | Sign-in or checkout answers `503` with `account store unavailable` / `order store unavailable`, or a `user` or `order` pod does not become ready | the service cannot use its database. Accounts are in database `users`, orders in `orders`, on the environment's PostgreSQL server; each service gets its `DATABASE_URL` from Key Vault (`user-database-url`, `order-database-url`) and creates its table when it starts. The reason is in its log: `kubectl logs -n shop -l app.kubernetes.io/name=user --all-containers --tail=30` shows `account store not ready` with the cause (the pod stays not ready and tries again); `order` logs `could not prepare the orders table` and restarts. Meanwhile the previous version keeps serving | `password authentication failed`: see the row above (rotate, then `refresh-secrets.sh`). `database "users" does not exist` or a missing secret: deploy component `data`. A timeout: PostgreSQL itself (Azure portal), or port 5432 in `allow-azure-paas` |
 | Checkout answers `502` with `downstream: Service Unavailable` | a service that `order` calls (cart, catalog, shipping, inventory, payment) has no ready pod; `order` passes the answer on. `kubectl get pods -n shop` shows which one is not ready. For `inventory` after a password rotation: its pods still hold the old password; they keep working on the connections they have and are refused when these are renewed, up to an hour later (`/readyz` then fails, `/healthz` does not, so the pod is neither ready nor restarted) | `kubectl delete pod -n shop -l app.kubernetes.io/name=<service>`: the new pods read the current Secret. Reloader (in `kube-system`) is meant to do this by itself when the Secret changes; it restarts Rollouts only with `isArgoRollouts: true` in `gitops/platform/values/reloader.yaml` |
+| Sign-in answers `429` (the shop page says `Too many attempts`) | a sign-in limit, see "Sign-in limits" below. `too many sign-in attempts for this account`: the address was tried 5 times within 15 minutes, with whatever password; the `user` log has one line `sign-in attempts limit reached for an account` per account and window (the address itself is not logged). `too many requests`: one caller address sent more than 120 requests a minute to `/api/users` | wait: the answer carries `Retry-After` in seconds, and the count ends by itself. Signing in is possible again after the window, and a successful sign-in clears the count. If a limit is too tight for an environment, change it under `env:` in `gitops/envs/<env>/apps/user.yaml` (no new image needed) |
+| `smoke-test.sh --sign-in-limit` says `wrong sign-ins in a row were all answered with 401, none with 429` | the `user` image that runs has no sign-in limit (older than the limit, or the rollout is still under way and old pods answer), or `SIGN_IN_ATTEMPTS` is set above 30 | `kubectl logs -n shop -l app.kubernetes.io/name=user -c app --tail=-1 \| grep "sign-in limits"` shows the limits a pod started with; no such line means an old image: publish `user` (`images` workflow) and merge its pull request |
 | `refresh-secrets.sh` stops with `cannot read the ExternalSecrets of the cluster` | the shell is not connected to the cluster: a new Cloud Shell session starts without a kubeconfig | `scripts/ops/aks-ops.sh credentials --env <env>` (add `--subscription <id>` when the environment is not in the default subscription of `az`), then run it again. Until then the pods keep the old values: after a password rotation their new database connections are refused, and External Secrets catches up by itself only within the hour |
 | A `user` or `order` pod logs `DATABASE_URL is not set` | it runs without a database and keeps accounts or orders in memory: they are lost at restart, and two replicas do not see each other's data. Meant for tests and docker compose only | `secretEnv` and `externalSecret` in `gitops/apps/<svc>/values.yaml` must name `DATABASE_URL` |
 | Gateway `Programmed=False`, `no instances found`, events `violates PodSecurity` in `istio-ingress` | the namespace enforces a Pod Security level the add-on's gateway pods do not meet | `istio-ingress` enforces `baseline` (`namespaces.yaml`); do not raise it to `restricted` |
@@ -68,6 +71,38 @@ API server is only reachable from inside the network (ops VM via Bastion).
 | Terraform `state blob is already locked` | a cancelled run left a lease | confirm no apply is running, then `terraform force-unlock <id>` from the ops VM |
 | Rollout stuck `Paused` with analysis `Inconclusive` | no traffic to the canary | send traffic (smoke test) or extend the pause |
 | KEDA not scaling notification | KEDA identity missing Service Bus role / federation | `kubectl describe scaledobject notification -n shop` |
+
+## Sign-in limits
+
+The user service limits sign-in itself (`apps/user/src/limits.js`); both limits answer
+`429` with `Retry-After`:
+
+* **Per account**: 5 attempts in 15 minutes for one e-mail address, right or wrong
+  password, registered or not (the answer does not tell which). Counted in table
+  `sign_in_attempts` of database `users`, so all replicas share the number and a restart
+  does not clear it; a successful sign-in does. The table holds a hash of the address,
+  never the address. When the count cannot be read or written, sign-in answers `503`
+  rather than letting attempts through uncounted.
+* **Per caller**: 120 requests a minute from one address to `/api/users`, counted in
+  memory by each replica. It is a ceiling against floods, not an exact number: with
+  two replicas a caller gets up to twice as many.
+* The caller's address is the one the gateway reports (the last entry of
+  `X-Forwarded-For`); what a caller writes into that header itself is ignored. The
+  gateway Service runs with the add-on's default `externalTrafficPolicy: Cluster`, so
+  the gateway can see the address of a cluster node instead of the visitor's: several
+  visitors then share one per-caller count. The per-account limit does not depend on
+  addresses. Behind Front Door there is one more proxy in front of the service: look
+  at what the service receives before raising `TRUSTED_PROXY_HOPS`.
+* Settings, as text under `env:` in `gitops/envs/<env>/apps/user.yaml`:
+  `SIGN_IN_ATTEMPTS`, `SIGN_IN_WINDOW_MINUTES`, `CALLER_REQUESTS_PER_MINUTE`,
+  `TRUSTED_PROXY_HOPS`. A value that is not a whole number stops the new pods at start;
+  the rollout waits and the previous version keeps serving. Every pod logs the limits
+  it runs with (`sign-in limits`).
+* Check: `scripts/ops/smoke-test.sh --base-url https://<host> --sign-in-limit`.
+  `user_logins_total{result="limited"}` counts refused attempts.
+* Someone who knows an address can keep its owner out by failing five times every
+  fifteen minutes. That is the price of counting per account; nothing is lost and the
+  count ends by itself.
 
 ## Secrets
 

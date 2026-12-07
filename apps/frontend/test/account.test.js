@@ -49,5 +49,6 @@ test('sign-in problems are explained in plain words', () => {
   assert.match(accountMessage({ status: 401 }), /Wrong e-mail or password/);
   assert.match(accountMessage({ status: 409 }), /already has an account/);
   assert.match(accountMessage({ status: 422 }), /at least 10 characters/);
+  assert.equal(accountMessage({ status: 429, message: '/api/users/login -> 429' }), 'Too many attempts. Wait a few minutes, then try again.');
   assert.equal(accountMessage({ status: 503, message: '/api/users/login -> 503' }), 'Sign-in failed: /api/users/login -> 503');
 });

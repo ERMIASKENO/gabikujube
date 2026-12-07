@@ -2,7 +2,7 @@
 # End-to-end smoke test through the real edge (Front Door -> Istio -> services).
 # Used by post-deploy.yml and by humans after an incident.
 #
-# Usage: smoke-test.sh --base-url https://shop.example.com [--timeout 10] [--insecure] [--checkout]
+# Usage: smoke-test.sh --base-url https://shop.example.com [--timeout 10] [--insecure] [--checkout] [--sign-in-limit]
 #   --insecure  accept a certificate that no public authority signed. For an
 #               environment published with a self-signed certificate (dev):
 #               the connection is still encrypted, the server is not verified.
@@ -16,6 +16,11 @@
 #               accepted, the HTTP status and the answer are printed.
 #               An order calls five services and publishes an event: when
 #               it gets no answer in time, read the log of the order service.
+#   --sign-in-limit  also check that guessing a password is stopped: sign in
+#               with a wrong password, to an address that has no account,
+#               until the user service answers 429 instead of 401 (after 5
+#               attempts unless the environment sets SIGN_IN_ATTEMPTS). No
+#               account is touched; the count it leaves behind ends by itself.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,13 +28,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "${ROOT}/scripts/lib/common.sh"
 require_cmd curl jq
 
-BASE="" TIMEOUT=10 INSECURE=false CHECKOUT=false
+BASE="" TIMEOUT=10 INSECURE=false CHECKOUT=false SIGN_IN_LIMIT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base-url) BASE="${2%/}"; shift ;;
     --timeout) TIMEOUT="$2"; shift ;;
     --insecure) INSECURE=true ;;
     --checkout) CHECKOUT=true ;;
+    --sign-in-limit) SIGN_IN_LIMIT=true ;;
     *) die "unknown argument $1" ;;
   esac
   shift
@@ -118,9 +124,33 @@ signed_in_checkout() {
   [[ "$(jq -r '.orderId + " " + .status' "${checkout_answer}" 2>/dev/null)" == "${order_id} paid" ]]
 }
 
-if [[ "${CHECKOUT}" == true ]]; then
+# Wrong sign-ins for an address without an account, until the user service
+# stops counting on: 401 = counted, 429 = refused. Gives up well above any
+# limit an environment would set.
+SIGN_IN_TRIES=30
+limit_after=0
+
+sign_in_limit() {
+  local email="${user}-guess@smoke.invalid" attempt
+  for (( attempt = 1; attempt <= SIGN_IN_TRIES; attempt++ )); do
+    status_of POST /api/users/login "{\"email\":\"${email}\",\"password\":\"not-the-password\"}"
+    limit_after=$((attempt - 1))
+    case "${checkout_code}" in
+      401) ;;
+      429) return 0 ;;
+      *) return 1 ;;
+    esac
+  done
+  limit_after="${SIGN_IN_TRIES}"
+  return 1
+}
+
+if [[ "${CHECKOUT}" == true || "${SIGN_IN_LIMIT}" == true ]]; then
   checkout_answer="$(mktemp)"
   trap 'rm -f "${checkout_answer}"' EXIT
+fi
+
+if [[ "${CHECKOUT}" == true ]]; then
   # one attempt: a repeated order would take more stock
   if signed_in_checkout; then
     log_info "PASS signed-in checkout"
@@ -134,6 +164,21 @@ if [[ "${CHECKOUT}" == true ]]; then
     failures=$((failures + 1))
   fi
   http DELETE "/api/cart/${buyer}" >/dev/null 2>&1 || true
+fi
+
+if [[ "${SIGN_IN_LIMIT}" == true ]]; then
+  if sign_in_limit; then
+    log_info "PASS sign-in limit (refused after ${limit_after} attempts)"
+  else
+    if [[ "${checkout_code}" == "401" ]]; then
+      log_error "FAIL sign-in limit: ${limit_after} wrong sign-ins in a row were all answered with 401, none with 429"
+    elif [[ "${checkout_code}" == "000" ]]; then
+      log_error "FAIL sign-in limit: no answer within ${TIMEOUT}s (the reason curl gave is on the line above)"
+    else
+      log_error "FAIL sign-in limit: after ${limit_after} counted attempts the answer was HTTP ${checkout_code}: $(head -c 400 "${checkout_answer}" | tr -d '\r\n')"
+    fi
+    failures=$((failures + 1))
+  fi
 fi
 
 http DELETE "/api/cart/${user}" >/dev/null 2>&1 || true
