@@ -21,7 +21,7 @@ echo "az $*" >> "${STUB_LOG}"
 state() { cat "${STUB_STATE}/$1" 2>/dev/null || echo "$2"; }
 turn() {  # <how> <file> <new state>
   if [[ "$1" == refused ]]; then
-    echo "(ValidationError) the operation was refused" >&2
+    echo "(BadRequest) The managed cluster has the following webhooks, that might prevent stop/start cluster operations" >&2
     exit 1
   fi
   [[ "$1" == ignored ]] || echo "$3" > "${STUB_STATE}/$2"
@@ -156,6 +156,7 @@ refute_call() {
   STUB_AKS_STOP=refused pr pause --env dev
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"did not stop, so PostgreSQL was left running"* ]]
+  [[ "${output}" == *"names a webhook"* ]]
   refute_call 'az postgres flexible-server stop'
   [ "$(cat "${STUB_STATE}/psql")" = "Ready" ]
 }

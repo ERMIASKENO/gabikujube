@@ -215,7 +215,7 @@ pause() {
       cluster_must_be_idle
       log_warn "stopping cluster ${CLUSTER}: the workloads go down until the resume"
       change aks stop --resource-group "${RG}" --name "${CLUSTER}" ||
-        die "cluster ${CLUSTER} did not stop, so PostgreSQL was left running. '${SELF} status ${TARGET}' shows where it stands. When Azure answers with a ValidationError, an admission webhook of the cluster stands in the way of the stop"
+        die "cluster ${CLUSTER} did not stop, so PostgreSQL was left running. '${SELF} status ${TARGET}' shows where it stands. When the answer of Azure above names a webhook, that webhook stands in the way of the stop: see 'did not stop' in docs/RUNBOOK.md"
     fi
     if ! is_dry_run; then
       wait_until "${STATE_TIMEOUT}" cluster_is Stopped ||
