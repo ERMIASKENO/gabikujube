@@ -24,7 +24,8 @@ import io.micrometer.core.instrument.MeterRegistry;
  * or "failed" if a step did not answer. Orders live in the {@link OrderStore}.
  *
  * The order-events message lets notification (and future consumers) react
- * asynchronously without order knowing about them.
+ * asynchronously without order knowing about them. The checkout hands it to
+ * the {@link EventPublisher} and answers; it does not wait for Service Bus.
  */
 @Service
 public class OrderService {
