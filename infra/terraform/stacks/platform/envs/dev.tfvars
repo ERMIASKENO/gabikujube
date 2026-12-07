@@ -91,6 +91,19 @@ keyvault = {
   public_network_access_enabled = true
 }
 
+# Who may write secrets into the Key Vault (Key Vault Secrets Officer). Every
+# identity that runs Terraform for dev is listed, so the plan is the same
+# whoever runs it. These are object ids: identifiers, not credentials.
+#   deployer  the account dev was built with (keep the label: it is the
+#             assignment that already exists)
+#   pipeline  the GitHub Actions identity (terraform-deploy and the plan check)
+# A new entry is deployed with component keyvault by an account that may
+# assign roles; the pipeline itself cannot.
+secret_writer_principal_ids = {
+  deployer = "ba1d2e24-4bf8-4580-82e8-25e76b485500"
+  pipeline = "e211fdb6-54e7-44e2-b779-c01f84ddf35f"
+}
+
 data = {
   postgres_sku       = "B_Standard_B1ms"
   postgres_ha        = false

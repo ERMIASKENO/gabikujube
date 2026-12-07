@@ -94,6 +94,27 @@ pool to the cluster autoscaler, `priority = "Spot"` for a spot pool.
 From a laptop instead of the pipeline: `az login --tenant <tenant>`, then
 `scripts/ops/tf.sh dev plan` and `scripts/ops/tf.sh dev apply`.
 
+### Who may write secrets
+
+Terraform stores the generated secrets (database addresses, the Redis key) in the
+Key Vault, so every identity that runs Terraform for an environment needs the role
+Key Vault Secrets Officer on it. `secret_writer_principal_ids` in `envs/<env>.tfvars`
+lists them by object id:
+
+| Environment | List |
+|---|---|
+| dev | the account it was built with and the pipeline identity, because both run Terraform |
+| staging, prod | the pipeline identity only; people change secrets through a pull request, or get the role for a limited time when something has to be repaired by hand |
+
+Left empty, the role goes to whoever runs Terraform. That is enough for a first
+deployment by one person, but as soon as a second identity runs a plan it wants to
+move the role to itself: the plan is never clean, and an apply would lock the first
+one out. A plan warns while the list is empty (`secret_writers_are_listed`).
+
+A change to the list is a role assignment, so it has to be applied by an identity
+that may assign roles (`scripts/ops/tf.sh <env> apply keyvault` as User Access
+Administrator or Owner). The pipeline identity is Contributor and cannot.
+
 ## Deploying only what you choose
 
 Workflow **terraform-deploy** (manual only) or `scripts/ops/tf.sh <env> <action> <components>`:

@@ -56,11 +56,20 @@ resource "azurerm_private_endpoint" "kv" {
   }
 }
 
-# The identity running Terraform needs to write secrets (DB DSN, Redis key)
-resource "azurerm_role_assignment" "deployer" {
+# Who may write secrets (DB DSN, Redis key): a fixed list, so that the plan is
+# the same whoever runs it. Every identity that runs Terraform must be on it.
+resource "azurerm_role_assignment" "secret_writers" {
+  for_each             = var.secret_writer_principal_ids
   scope                = azurerm_key_vault.this.id
   role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = var.deployer_principal_id
+  principal_id         = each.value
+}
+
+# Until this list existed the right went to whoever ran Terraform. That
+# assignment continues under the label "deployer" instead of being recreated.
+moved {
+  from = azurerm_role_assignment.deployer
+  to   = azurerm_role_assignment.secret_writers["deployer"]
 }
 
 resource "azurerm_role_assignment" "readers" {

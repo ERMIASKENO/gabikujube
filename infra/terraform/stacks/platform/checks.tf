@@ -26,3 +26,13 @@ check "mesh_upgrade_is_not_left_half_way" {
     error_message = "Two Istio revisions are installed (canary upgrade in progress). Move the namespaces to the new revision, then remove the old one from service_mesh.revisions."
   }
 }
+
+# Without a list the right to write Key Vault secrets goes to whoever runs
+# Terraform: fine for one operator, but a second one (a colleague, the
+# pipeline) then plans to take it away from the first.
+check "secret_writers_are_listed" {
+  assert {
+    condition     = !local.enabled.keyvault || length(var.secret_writer_principal_ids) > 0
+    error_message = "secret_writer_principal_ids is empty: the right to write Key Vault secrets follows whoever runs Terraform. List the identities that run Terraform for this environment in envs/<env>.tfvars."
+  }
+}
