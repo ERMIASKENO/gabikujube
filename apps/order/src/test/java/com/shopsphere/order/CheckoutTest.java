@@ -63,7 +63,7 @@ class CheckoutTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         services = MockRestServiceServer.bindTo(builder).build();
-        checkout = new OrderService(builder.build(), new EventPublisher("", "order-events"), new SimpleMeterRegistry(), store);
+        checkout = new OrderService(builder.build(), new EventPublisher("", "order-events", new SimpleMeterRegistry()), new SimpleMeterRegistry(), store);
         checkout.cartUrl = "http://cart";
         checkout.catalogUrl = "http://catalog";
         checkout.inventoryUrl = "http://inventory";

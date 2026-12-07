@@ -157,7 +157,9 @@ pod SA (shop/order) ──projected token──▶ Entra ID (trusts AKS OIDC iss
   it needs network paths to private clusters). At ~5+ clusters, move to a hub with
   ApplicationSet cluster generators.
 * Redis still uses an access key (in Key Vault); next step is Entra auth for cart.
-* Order uses synchronous orchestration. The next step is the **outbox pattern** to make
+* Order uses synchronous orchestration and sends its event in the background, from
+  memory: the checkout does not wait for Service Bus, but an event is lost when the bus
+  stays unreachable or a pod stops first. The next step is the **outbox pattern** to make
   event publishing transactional.
 * FQDN-level egress needs Cilium FQDN policies (ACNS) or Azure Firewall in a hub VNet.
 * AKS cluster upgrades across minors can be done **blue-green at cluster level**: build a
