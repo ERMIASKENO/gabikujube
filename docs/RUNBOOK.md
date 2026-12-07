@@ -173,6 +173,7 @@ Layout, components and the deploy workflow are described in
 | Add a node pool | add an entry to `aks.user_node_pools` in `envs/<env>.tfvars`, deploy `aks` |
 | Roll nodes to the latest image now | `scripts/ops/aks-ops.sh node-image-upgrade --env dev` |
 | Stop / start a cluster to save cost | `scripts/ops/aks-ops.sh stop --env dev` / `start` |
+| Change the monthly budget or who is notified | edit `monthly_budget` / `alert_emails` in `envs/<env>.tfvars`, deploy component `budget` (it only notifies: nothing is stopped when the amount is passed) |
 | Istio add-on minor upgrade | `scripts/ops/istio-revision.sh` (the header lists the five steps) |
 | Clean old images (Basic/Standard registry) | `scripts/ops/acr-cleanup.sh --registry <name>` (`DRY_RUN=true` first) |
 | Move an environment to another subscription | `infra/terraform/README.md`, "Changing the subscription or the region" |

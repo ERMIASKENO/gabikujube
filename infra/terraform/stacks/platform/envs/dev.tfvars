@@ -78,9 +78,11 @@ monitoring = {
 }
 
 # Budget notifications always go to the subscription owners; add addresses
-# here to include others. The budget only notifies, it never stops resources.
+# here to include others. The budget only notifies, it never stops resources:
+# a message at 80% of the amount (cost so far this month) and another when the
+# forecast for the month passes the amount. Deploy component `budget` after a change.
 alert_emails   = []
-monthly_budget = 1000
+monthly_budget = 200
 
 # ---------------------------------------------------------------------------
 # Used only when the matching component is switched on.
