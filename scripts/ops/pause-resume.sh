@@ -14,6 +14,11 @@
 #            until every node and every pod is ready and the gateways have
 #            their address
 #
+# In the evening and the next morning, for an environment in another
+# subscription than the default of az:
+#   bash scripts/ops/pause-resume.sh pause  --env dev --subscription <id>
+#   bash scripts/ops/pause-resume.sh resume --env dev --subscription <id>
+#
 # The order matters. Pause: the cluster first, so no service is cut off from
 # its database while it still takes requests; if the cluster does not stop,
 # PostgreSQL is left running. Resume: PostgreSQL first, so the services find
