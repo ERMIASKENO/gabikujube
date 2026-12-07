@@ -329,6 +329,19 @@ variable "keyvault" {
   default = {}
 }
 
+variable "secret_writer_principal_ids" {
+  description = "Who may write Key Vault secrets (Key Vault Secrets Officer): label => object id. List every identity that runs Terraform for this environment (an account, the pipeline). Empty = whoever runs Terraform, under the label deployer; keep that label for the identity an existing environment was built with."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for id in values(var.secret_writer_principal_ids) : can(regex("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", id))
+    ])
+    error_message = "secret_writer_principal_ids takes object ids (GUIDs), not names or application ids."
+  }
+}
+
 variable "data" {
   description = "PostgreSQL, Azure Managed Redis and Service Bus sizing."
   type = object({

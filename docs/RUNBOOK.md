@@ -49,6 +49,7 @@ API server is only reachable from inside the network (ops VM via Bastion).
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| A deploy of selected components stops with `Moved resource instances excluded by targeting` | the code gave a resource a new address (a `moved` block) and the selected components do not include it, so Terraform refuses to guess. Nothing was changed | deploy the component that owns the resource once (the message names it, e.g. `module.keyvault` is component `keyvault`), then repeat the deploy |
 | Applications stay `OutOfSync`, one shows `being deleted` | an Application (or the root app) was deleted while it still had work to do; it never syncs again and whatever waits for it waits forever | run `scripts/bootstrap/bootstrap-cluster.sh` again: it ends the half-finished removal, keeps what is installed and recreates the Application from Git |
 | A namespace stays `Terminating` | an object in it still carries a finalizer; `cluster-diagnose.sh` names it | `bootstrap-cluster.sh` clears finalizers left behind by Argo CD sync hooks; anything else belongs to its own controller |
 | A job or pod logs `password authentication failed for user "shopadmin"` | the server and the Key Vault secret hold different passwords: the apply that created the server stopped before the secret was written (the password is generated anew in every run) | rotate: bump `secret_version` in `envs/<env>.tfvars`, `scripts/ops/tf.sh <env> apply data`, then `scripts/ops/refresh-secrets.sh` (`bootstrap-cluster.sh` runs it too and starts the failed sync again) |
@@ -173,6 +174,7 @@ Layout, components and the deploy workflow are described in
 | Add a node pool | add an entry to `aks.user_node_pools` in `envs/<env>.tfvars`, deploy `aks` |
 | Roll nodes to the latest image now | `scripts/ops/aks-ops.sh node-image-upgrade --env dev` |
 | Stop / start a cluster to save cost | `scripts/ops/aks-ops.sh stop --env dev` / `start` |
+| Let another identity run Terraform for an environment (a colleague, a pipeline) | add its object id to `secret_writer_principal_ids` in `envs/<env>.tfvars`, then `scripts/ops/tf.sh <env> apply keyvault` from an account that may assign roles (the pipeline cannot). Without it that identity cannot write the generated secrets |
 | Change the monthly budget or who is notified | edit `monthly_budget` / `alert_emails` in `envs/<env>.tfvars`, deploy component `budget` (it only notifies: nothing is stopped when the amount is passed) |
 | Istio add-on minor upgrade | `scripts/ops/istio-revision.sh` (the header lists the five steps) |
 | Clean old images (Basic/Standard registry) | `scripts/ops/acr-cleanup.sh --registry <name>` (`DRY_RUN=true` first) |

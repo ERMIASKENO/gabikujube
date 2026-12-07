@@ -147,7 +147,7 @@ module "keyvault" {
   tenant_id                     = data.azurerm_client_config.current.tenant_id
   private_endpoint_subnet_id    = module.network[0].subnet_ids.pe
   private_dns_zone_id           = module.network[0].private_dns_zone_ids["privatelink.vaultcore.azure.net"]
-  deployer_principal_id         = data.azurerm_client_config.current.object_id
+  secret_writer_principal_ids   = local.secret_writer_principal_ids
   public_network_access_enabled = var.keyvault.public_network_access_enabled
   allowed_ip_ranges             = var.keyvault.allowed_ip_ranges
   tags                          = local.tags
@@ -177,7 +177,7 @@ module "data" {
   servicebus_premium         = var.data.servicebus_premium
   tags                       = local.tags
 
-  # deployer RBAC on the vault must exist before secrets are written
+  # the right to write into the vault must exist before secrets are written
   depends_on = [module.keyvault]
 }
 

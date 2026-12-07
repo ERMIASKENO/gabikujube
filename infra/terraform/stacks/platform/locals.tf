@@ -18,6 +18,15 @@ locals {
 
   enabled = var.components
 
+  # ------------------------------------------------------------------ Key Vault
+  # Who may write secrets. Without a list it is whoever runs Terraform, and a
+  # second operator or a pipeline then wants to move the right on every plan
+  # (checks.tf warns about it).
+  secret_writer_principal_ids = (
+    length(var.secret_writer_principal_ids) > 0 ? var.secret_writer_principal_ids :
+    tomap({ deployer = data.azurerm_client_config.current.object_id })
+  )
+
   # ----------------------------------------------------------------- monitoring
   create_workspace = local.enabled.monitoring && var.monitoring.existing_log_analytics_workspace_id == null
 
