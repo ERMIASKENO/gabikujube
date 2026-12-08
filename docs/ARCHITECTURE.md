@@ -130,7 +130,7 @@ pod SA (shop/order) ──projected token──▶ Entra ID (trusts AKS OIDC iss
 * AKS: Standard tier, Azure CNI Overlay + Cilium, NAT Gateway egress (stable IP, no
   SNAT exhaustion), a system pool and any number of user pools (fixed size or
   autoscaled, regular or spot), Container insights with its data collection rule, the
-  Istio-based service mesh add-on, managed KEDA and VPA add-ons, patch and node-image
+  Istio-based service mesh add-on, managed KEDA and VPA add-ons (VPA is off in dev), patch and node-image
   auto-upgrade in maintenance windows, control-plane logs to Log Analytics. Sign-in is
   a per-environment choice: local accounts with Kubernetes RBAC (the current setting),
   or Entra ID with Kubernetes RBAC or Azure RBAC.

@@ -53,6 +53,16 @@ aks = {
     mode = "local_kubernetes_rbac"
   }
 
+  # The vertical pod autoscaler add-on is off in dev: nothing in this
+  # repository uses it, and its pods reserve 50m CPU each on the system nodes
+  # (300m and more together). The other add-ons keep their defaults: the shop
+  # chart scales with KEDA, and policies assigned above the subscription look
+  # into the cluster through the Azure Policy add-on. Deploy component aks
+  # after a change; see "CPU reserved on the system nodes" in docs/RUNBOOK.md.
+  addons = {
+    vertical_pod_autoscaler_enabled = false
+  }
+
   # 4 vCPUs / 16 GiB per node, half of the Standard_D8ds_v5 that staging and
   # prod use, to save cost. AKS requires at least 4 vCPUs for a system pool.
   # The OS disk is on the local disk of the VM (Ephemeral): it is part of the
