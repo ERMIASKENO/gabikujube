@@ -94,7 +94,7 @@ module "aks" {
   automatic_upgrade_channel = var.aks.automatic_upgrade_channel
   node_os_upgrade_channel   = var.aks.node_os_upgrade_channel
   private_cluster_enabled   = var.aks.private_cluster_enabled
-  api_authorized_ip_ranges  = var.aks.api_authorized_ip_ranges
+  api_authorized_ip_ranges  = local.api_authorized_ip_ranges
   system_node_pool          = var.aks.system_node_pool
   user_node_pools           = var.aks.user_node_pools
   network                   = var.aks.network

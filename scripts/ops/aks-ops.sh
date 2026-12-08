@@ -3,6 +3,7 @@
 #
 # Usage: aks-ops.sh <command> --env dev [--project shopsphere]
 #                             [--resource-group RG] [--cluster NAME] [--subscription ID]
+#                             [--address IPV4]
 #
 #   status               power state, versions, node pools, add-ons, mesh revisions
 #   credentials          fetch a kubeconfig (works for local accounts and for Entra sign-in)
@@ -11,6 +12,18 @@
 #   stop                 stop the cluster: nodes are deallocated, compute cost stops
 #   start                start a stopped cluster
 #   rotate-certs         rotate the cluster certificates (restarts nodes; needs --yes)
+#   api-access           which addresses may reach the Kubernetes API (kubectl), and
+#                        whether the address of this shell is one of them
+#   allow-my-address     admit the address of this shell to the Kubernetes API until
+#                        the next deploy of component aks
+#
+# api-access and allow-my-address are for a cluster whose API is limited to a
+# list of addresses (aks.api_authorized_ip_ranges in envs/<env>.tfvars). The
+# list in Git stays the rule: allow-my-address adds one address on top of what
+# is in force, for a shell whose address is not worth listing (Azure Cloud
+# Shell has a different one in every session), and Terraform puts the list of
+# Git back at the next deploy of component aks. The address of this shell is
+# looked up at https://api.ipify.org; --address names it instead.
 #
 # Resource names follow the Terraform convention (rg-<project>-<env>,
 # aks-<project>-<env>); override them with --resource-group / --cluster.
@@ -29,7 +42,7 @@ if [[ $# -gt 0 ]]; then
   shift
 fi
 
-ENV_NAME="" PROJECT="shopsphere" RG="" CLUSTER="" SUBSCRIPTION="" ASSUME_YES=false
+ENV_NAME="" PROJECT="shopsphere" RG="" CLUSTER="" SUBSCRIPTION="" ASSUME_YES=false ADDRESS=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --env) ENV_NAME="$2"; shift ;;
@@ -37,6 +50,7 @@ while [[ $# -gt 0 ]]; do
     --resource-group) RG="$2"; shift ;;
     --cluster) CLUSTER="$2"; shift ;;
     --subscription) SUBSCRIPTION="$2"; shift ;;
+    --address) ADDRESS="$2"; shift ;;
     --yes) ASSUME_YES=true ;;
     *) die "unknown argument $1" ;;
   esac
@@ -49,7 +63,7 @@ if [[ -n "${ENV_NAME}" ]]; then
   CLUSTER="${CLUSTER:-aks-${PROJECT}-${ENV_NAME}}"
 fi
 [[ -n "${COMMAND}" && -n "${RG}" && -n "${CLUSTER}" ]] ||
-  die "usage: aks-ops.sh status|credentials|upgrades|node-image-upgrade|stop|start|rotate-certs --env dev|staging|prod"
+  die "usage: aks-ops.sh status|credentials|upgrades|node-image-upgrade|stop|start|rotate-certs|api-access|allow-my-address --env dev|staging|prod"
 
 if [[ -n "${SUBSCRIPTION}" ]]; then
   az account set --subscription "${SUBSCRIPTION}"
@@ -59,6 +73,53 @@ cluster=(--resource-group "${RG}" --name "${CLUSTER}")
 
 node_pools() {
   az aks nodepool list --resource-group "${RG}" --cluster-name "${CLUSTER}" --query '[].name' -o tsv
+}
+
+# The addresses the API server admits, comma-separated on one line; empty when
+# it admits every address.
+authorized_ranges() {
+  az aks show "${cluster[@]}" -o tsv \
+    --query "join(',', apiServerAccessProfile.authorizedIpRanges || \`[]\`)"
+}
+
+# The public IPv4 address this shell reaches the internet from.
+my_address() {
+  local address="${ADDRESS}"
+  if [[ -z "${address}" ]]; then
+    require_cmd curl
+    address="$(curl -fsS --max-time 10 https://api.ipify.org)" ||
+      die "could not look up the public address of this shell (https://api.ipify.org did not answer): name it with --address"
+  fi
+  [[ "${address}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "not an IPv4 address: ${address}"
+  printf '%s' "${address}"
+}
+
+ip_to_int() {
+  local a b c d
+  IFS=. read -r a b c d <<<"$1"
+  echo $(( (a << 24) + (b << 16) + (c << 8) + d ))
+}
+
+# in_range <address> <address or CIDR>
+in_range() {
+  local network="${2%/*}" bits=32 mask
+  if [[ "$2" == */* ]]; then
+    bits="${2#*/}"
+  fi
+  mask=$(( bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
+  (( ($(ip_to_int "$1") & mask) == ($(ip_to_int "${network}") & mask) ))
+}
+
+# admitted <address> <comma-separated ranges>
+admitted() {
+  local range ranges
+  IFS=, read -r -a ranges <<<"$2"
+  for range in "${ranges[@]}"; do
+    if in_range "$1" "${range}"; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 case "${COMMAND}" in
@@ -125,6 +186,38 @@ case "${COMMAND}" in
     fi
     run_cmd az aks rotate-certs "${cluster[@]}" --yes
     log_info "fetch a new kubeconfig afterwards: aks-ops.sh credentials --env ${ENV_NAME:-<env>}"
+    ;;
+
+  api-access)
+    ranges="$(authorized_ranges)"
+    if [[ -z "${ranges}" ]]; then
+      log_info "the API server of ${CLUSTER} accepts connections from any address"
+      exit 0
+    fi
+    log_info "the API server of ${CLUSTER} accepts connections from:"
+    printf '%s\n' "${ranges//,/$'\n'}"
+    address="$(my_address)"
+    if admitted "${address}" "${ranges}"; then
+      log_info "this shell (${address}) is admitted"
+    else
+      log_warn "this shell (${address}) is not admitted: kubectl gets no answer from here. 'aks-ops.sh allow-my-address' admits it until the next deploy of component aks; to keep it, add it to aks.api_authorized_ip_ranges in envs/${ENV_NAME:-<env>}.tfvars"
+    fi
+    ;;
+
+  allow-my-address)
+    ranges="$(authorized_ranges)"
+    if [[ -z "${ranges}" ]]; then
+      log_info "the API server of ${CLUSTER} accepts connections from any address: nothing to add"
+      exit 0
+    fi
+    address="$(my_address)"
+    if admitted "${address}" "${ranges}"; then
+      log_info "this shell (${address}) is already admitted"
+      exit 0
+    fi
+    log_warn "admitting ${address} to the API server of ${CLUSTER}, next to the ${ranges//,/, } it has; the next deploy of component aks puts the list of envs/${ENV_NAME:-<env>}.tfvars back"
+    run_cmd az aks update "${cluster[@]}" --api-server-authorized-ip-ranges "${ranges},${address}/32" --output none
+    log_info "the new list is in force within two minutes; then: aks-ops.sh credentials --env ${ENV_NAME:-<env>}"
     ;;
 
   *)

@@ -33,9 +33,16 @@ aks = {
   sku_tier                = "Standard"
   private_cluster_enabled = false
 
-  # Empty = the API server accepts connections from any address.
-  # Restrict it to your office or VPN ranges, e.g. ["203.0.113.0/24"].
-  api_authorized_ip_ranges = []
+  # Who may reach the Kubernetes API (kubectl, helm). Empty = any address.
+  # Listed: the two addresses that may also open the shop (public_ingress
+  # below). The address the cluster's own nodes come from is added by the
+  # stack, so it is not repeated here. kubectl from any other address gets no
+  # answer, Azure Cloud Shell included (a different address in every session:
+  # scripts/ops/aks-ops.sh allow-my-address admits it until the next deploy).
+  # az, Terraform and the pipeline do not use this API and work as before.
+  # Deploy component aks after a change; see "Who can reach the cluster API"
+  # in docs/RUNBOOK.md.
+  api_authorized_ip_ranges = ["178.43.242.96/32", "78.11.122.50/32"]
 
   # Gateway API CRDs managed by AKS: the shop is published through a
   # Gateway/HTTPRoute served by the Istio add-on (gitops/cluster-config).
@@ -48,22 +55,31 @@ aks = {
 
   # 4 vCPUs / 16 GiB per node, half of the Standard_D8ds_v5 that staging and
   # prod use, to save cost. AKS requires at least 4 vCPUs for a system pool.
-  # Changing vm_size on a live cluster replaces the nodes through a temporary
-  # pool (systemtmp): the cluster must be running (resume it first), and the
-  # region needs vCPU quota for the old and the new nodes at the same time.
+  # The OS disk is on the local disk of the VM (Ephemeral): it is part of the
+  # VM price, where a managed premium disk per node is billed separately. Its
+  # size has to fit the local disk, 150 GiB for Standard_D4ds_v5.
+  # Changing vm_size or the OS disk on a live cluster replaces the nodes
+  # through a temporary pool (systemtmp, usertmp): the cluster must be running
+  # (resume it first), and the region needs vCPU quota for the old and the new
+  # nodes at the same time.
   system_node_pool = {
-    vm_size    = "Standard_D4ds_v5"
-    node_count = 2
+    vm_size         = "Standard_D4ds_v5"
+    node_count      = 2
+    os_disk_type    = "Ephemeral"
+    os_disk_size_gb = 128
   }
 
   # The shop chart schedules its pods onto nodes labelled shopsphere.io/pool=apps.
   # Add a map entry to add a pool; use auto_scaling = { min_count = 2, max_count = 5 }
   # instead of node_count to let the cluster autoscaler size it.
+  # Standard_D2ls_v5 has no local disk, so its OS disk stays a managed one:
+  # 64 GiB instead of the 128 GiB AKS picks by itself.
   user_node_pools = {
     user = {
-      vm_size     = "Standard_D2ls_v5"
-      node_count  = 2
-      node_labels = { "shopsphere.io/pool" = "apps" }
+      vm_size         = "Standard_D2ls_v5"
+      node_count      = 2
+      os_disk_size_gb = 64
+      node_labels     = { "shopsphere.io/pool" = "apps" }
     }
   }
 }
@@ -85,8 +101,11 @@ monitoring = {
 # Budget notifications always go to the subscription owners; add addresses
 # here to include others. The budget only notifies, it never stops resources:
 # a message at 80% of the amount (cost so far this month) and another when the
-# forecast for the month passes the amount. Deploy component `budget` after a change.
-alert_emails   = []
+# forecast for the month passes the amount. The same addresses get the alerts
+# of the environment (node CPU). Deploy components `budget` and `alerts` after
+# a change. An address written here can be read by everyone who can read the
+# repository.
+alert_emails   = ["kenoe02@heiway.net"]
 monthly_budget = 200
 
 # ---------------------------------------------------------------------------

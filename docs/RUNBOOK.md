@@ -10,6 +10,7 @@ Anything else done with kubectl gets reverted by Argo CD self-heal. That's inten
 az login                                         # test tenant: az login --tenant <tenant>
 scripts/ops/aks-ops.sh credentials --env dev     # kubeconfig + a first `kubectl get nodes`
 scripts/ops/aks-ops.sh status --env dev          # power state, versions, node pools, add-ons
+scripts/ops/aks-ops.sh api-access --env dev      # which addresses may use kubectl, and whether this shell is one of them; allow-my-address admits it
 scripts/ops/pause-resume.sh status --env dev     # running, paused or partly-paused (cluster and PostgreSQL); pause / resume change it
 scripts/ops/cluster-diagnose.sh                  # why is something not synced / not healthy? (read-only)
 scripts/ops/refresh-secrets.sh                   # read every secret from Key Vault again now, not within the hour
@@ -56,6 +57,7 @@ API server is only reachable from inside the network (ops VM via Bastion).
 | A job or pod logs `password authentication failed for user "shopadmin"` | the server and the Key Vault secret hold different passwords: the apply that created the server stopped before the secret was written (the password is generated anew in every run) | rotate: bump `secret_version` in `envs/<env>.tfvars`, `scripts/ops/tf.sh <env> apply data`, then `scripts/ops/refresh-secrets.sh` (`bootstrap-cluster.sh` runs it too and starts the failed sync again) |
 | An application logs `read ECONNRESET` / `socket closed` for an Azure service right after connecting | the sidecar closes it: the port is registered as `TLS` in `istio/egress.yaml` and the client sends no server name (SNI), or the host/port is not registered at all (egress is `REGISTRY_ONLY`) | register the port as `TCP`, or make the client send SNI; add missing hosts and ports to `egress.yaml` and to the `allow-azure-paas` NetworkPolicy |
 | The dev shop does not open: the browser waits and reports a timeout, or the smoke test says `no answer within 10s` at its first check | the address you come from is not admitted: `public_ingress.sources` in `envs/dev.tfvars` lists who may reach the shop, and your public address changed or you run from another place (Azure Cloud Shell has a different address in every session). Port 80 still answers (`404`), port 443 does not | see "Who can reach the dev shop" below: put the new address in `sources` or set it back to `["Internet"]`, merge, deploy `network` |
+| `kubectl` (or a script that uses it) waits and ends with `Unable to connect to the server` and a timeout, while `az` works | the address you come from is not admitted to the Kubernetes API: `aks.api_authorized_ip_ranges` in `envs/<env>.tfvars` lists who may connect. Azure Cloud Shell has a different address in every session; your own address may have changed. `scripts/ops/aks-ops.sh api-access --env dev` shows the list and whether this shell is on it | see "Who can reach the cluster API" below: `scripts/ops/aks-ops.sh allow-my-address --env dev` for this session, or the new address in the list, merge, deploy `aks` |
 | Browser says `Not secure` for the dev shop | opened by IP address (the certificate is for the name only), or Let's Encrypt has not issued yet: `kubectl get certificate,challenge -n istio-ingress` and `kubectl describe challenge -n istio-ingress` show why. It needs port 80 from the internet: `public_ingress.ports` in `envs/dev.tfvars`, the `http` listener and NetworkPolicy port in the dev overlay | open the shop by its name; fix the cause, then `kubectl delete certificate shop-tls -n istio-ingress` (Argo CD recreates it and cert-manager retries at once instead of after an hour; the old certificate stays in use meanwhile) |
 | Checkout answers `/api/orders -> 403` (or the smoke test fails at `place the order`) | orders need the access token of the user service; the gateway refuses the request without one (`require-jwt-for-orders`) and answers `401` for a token it cannot verify. The shop page asks for a sign-in before it orders; a page that still shows the bare `403` is an old frontend image. | publish the frontend (`images` workflow, service `frontend`) and merge its pull request; for `401` compare `JWT_ISSUER` in `gitops/envs/<env>/apps/user.yaml` with the issuer of `shop-jwt` in the overlay, and see `istio/jwks-access.yaml` for how the gateway gets the keys. `smoke-test.sh --checkout` names the step and prints the answer |
 | Orders are placed but nothing reaches `notification`; the `order` log shows `event not published` | the order service could not hand its `OrderPlaced` event to Service Bus. Checkout does not wait for that: the event is sent in the background, so the customer still gets the order. The log line gives the reason and the whole event. `Service Bus did not take it`: the bus refused it or did not answer (15 seconds per attempt, retried by its client). In dev Service Bus has no private endpoint (Standard tier) and is reached on its public address, port 5671, which the `allow-azure-paas` NetworkPolicy must admit (dev overlay); elsewhere check the private endpoint, its DNS zone and the `Azure Service Bus Data Sender` role of the order identity. `1000 events are already waiting for Service Bus`: it has been unreachable for a while. `the service stopped before its turn`: a pod ended with events still waiting (it keeps sending for 10 seconds). Numbers: `order_events_total{result="sent"\|"failed"\|"dropped"}` and `order_events_waiting` | fix the path. The orders themselves are complete (stored, paid, cart emptied); an event that was given up is not sent again by itself, the log line holds what it said. The subscription `notification` of topic `order-events` shows whether events arrive. `kubectl logs -n shop -l app.kubernetes.io/name=order -c app --tail=-1 \| grep "order events"` shows where a pod sends them |
@@ -142,11 +144,46 @@ public_ingress = {
   `https://<host>/` from an address that is not listed. That includes
   `smoke-test.sh` from Azure Cloud Shell (its address is different in every session):
   run it from a listed address, or open the shop for the time of the test.
-* What is not limited by this: the cluster API (`aks.api_authorized_ip_ranges`, empty
-  in dev, so `kubectl` works from anywhere with credentials) and the services inside
-  the cluster, which never go through this rule.
+* What is not limited by this: the cluster API, which has a list of its own (next
+  section), and the services inside the cluster, which never go through this rule.
 * The file is in the repository: an address written into it can be read by everyone
   who can read the repository.
+
+## Who can reach the cluster API
+
+`kubectl`, `helm` and every script that uses them talk to the Kubernetes API of the
+cluster. Which addresses may connect is one line in
+`infra/terraform/stacks/platform/envs/<env>.tfvars`:
+
+```hcl
+aks = {
+  api_authorized_ip_ranges = ["203.0.113.7/32"]   # [] = any address
+}
+```
+
+dev lists the same addresses that may open the shop. The address the cluster's own
+nodes come from (the NAT gateway of the environment) is added by Terraform: without
+it the nodes could not reach their own API server.
+
+| Task | How |
+|---|---|
+| See the list in force, and whether this shell is on it | `scripts/ops/aks-ops.sh api-access --env dev` (add `--subscription <id>` when the environment is not in the default subscription of `az`) |
+| Use `kubectl` for a while from an address that is not listed (Azure Cloud Shell, a hotel) | `scripts/ops/aks-ops.sh allow-my-address --env dev`, wait two minutes, then `scripts/ops/aks-ops.sh credentials --env dev`. It adds the address to what is in force; the next deploy of `aks` puts the list of Git back |
+| Change the list for good | edit `aks.api_authorized_ip_ranges`, merge, deploy component `aks` (the cluster must be running). In force within two minutes |
+| Open the API to every address again | `api_authorized_ip_ranges = []`, merge, deploy `aks` |
+| Run one command without being admitted | `az aks command invoke --subscription <id> -g rg-shopsphere-dev -n aks-shopsphere-dev --command "kubectl get pods -A"`: Azure runs it inside the cluster and returns the output |
+
+* An address that is not admitted gets no answer: `kubectl` waits and reports a timeout.
+  Credentials are still needed on top; the list only decides who gets to present them.
+* Not affected, because they do not use this API: `az`, Terraform, the `terraform-deploy`
+  workflow and the plan check, `pause-resume.sh pause` and `status`. Argo CD runs inside
+  the cluster, and the shop does not go through it either.
+* Affected from an address that is not listed: `kubectl`, `aks-ops.sh credentials`,
+  `bootstrap-cluster.sh`, `cluster-diagnose.sh`, `refresh-secrets.sh`, and the checks at the
+  end of `pause-resume.sh resume` (`--skip-workload-check` leaves them out; the Azure side
+  is started and checked all the same).
+* None of the ways back needs `kubectl`: the list is changed through Azure, so a changed
+  address never locks you out for good.
 
 ## Secrets
 
@@ -174,12 +211,12 @@ Layout, components and the deploy workflow are described in
 | Deploy or change something | Actions → `terraform-deploy` → environment, `plan` first, then `apply`, components `all` or e.g. `aks,acr` |
 | Same from a laptop | `scripts/ops/tf.sh dev plan aks,acr` |
 | Check a subscription/region before deploying | `scripts/ops/aks-preflight.sh --env dev` |
-| Change node count or VM size | edit `envs/<env>.tfvars`, deploy component `aks` (never `az aks scale`: the next apply reverts it) |
+| Change node count, VM size or OS disk | edit `envs/<env>.tfvars`, deploy component `aks` (never `az aks scale`: the next apply reverts it). A new VM size or OS disk (`os_disk_type`, `os_disk_size_gb`) replaces the nodes of that pool through a temporary pool: the cluster must be running and the region needs quota for both sets of nodes for a few minutes |
 | Add a node pool | add an entry to `aks.user_node_pools` in `envs/<env>.tfvars`, deploy `aks` |
 | Roll nodes to the latest image now | `scripts/ops/aks-ops.sh node-image-upgrade --env dev` |
 | Pause an environment to save cost, and bring it back | `scripts/ops/pause-resume.sh pause --env dev` / `resume --env dev` (add `--subscription <id>` when the environment is not in the default subscription of `az`). `pause` stops the cluster, then PostgreSQL; `resume` starts PostgreSQL, then the cluster, fetches a kubeconfig and waits until nodes, pods and gateway are back; both check every step and can be repeated. `status` shows where the environment stands. Leave 15 to 30 minutes between a pause and a resume. Azure starts a stopped PostgreSQL server again after 7 days (`status` then says `partly-paused`, `pause` stops it again). Everything else in the resource group keeps its price: Azure Managed Redis cannot be stopped. The cluster alone: `scripts/ops/aks-ops.sh stop --env dev` / `start` |
 | Let another identity run Terraform for an environment (a colleague, a pipeline) | add its object id to `secret_writer_principal_ids` in `envs/<env>.tfvars`, then `scripts/ops/tf.sh <env> apply keyvault` from an account that may assign roles (the pipeline cannot). Without it that identity cannot write the generated secrets |
-| Change the monthly budget or who is notified | edit `monthly_budget` / `alert_emails` in `envs/<env>.tfvars`, deploy component `budget` (it only notifies: nothing is stopped when the amount is passed) |
+| Change the monthly budget or who is notified | edit `monthly_budget` / `alert_emails` in `envs/<env>.tfvars`, deploy components `budget` and `alerts` (the budget only notifies: nothing is stopped when the amount is passed; the same addresses get the node CPU alert, and Azure tells each new address by e-mail that it was added) |
 | Istio add-on minor upgrade | `scripts/ops/istio-revision.sh` (the header lists the five steps) |
 | Clean old images (Basic/Standard registry) | `scripts/ops/acr-cleanup.sh --registry <name>` (`DRY_RUN=true` first) |
 | Move an environment to another subscription | `infra/terraform/README.md`, "Changing the subscription or the region" |

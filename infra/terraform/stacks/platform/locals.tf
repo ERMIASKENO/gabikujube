@@ -27,6 +27,16 @@ locals {
     tomap({ deployer = data.azurerm_client_config.current.object_id })
   )
 
+  # ------------------------------------------------------------------------ AKS
+  # A limited API server must still admit the nodes of its own cluster: they
+  # reach it from the egress address of the environment (the NAT gateway), so
+  # that address is added to whatever the environment lists. An empty list
+  # stays empty: the API server then accepts any address.
+  api_authorized_ip_ranges = (
+    length(var.aks.api_authorized_ip_ranges) == 0 ? var.aks.api_authorized_ip_ranges :
+    distinct(concat(var.aks.api_authorized_ip_ranges, [for ip in module.network[*].nat_public_ip : "${ip}/32"]))
+  )
+
   # ----------------------------------------------------------------- monitoring
   create_workspace = local.enabled.monitoring && var.monitoring.existing_log_analytics_workspace_id == null
 

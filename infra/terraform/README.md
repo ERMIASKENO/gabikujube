@@ -57,8 +57,8 @@ Set in `variables.tf` as defaults and repeated in `envs/dev.tfvars` so it is vis
 | Setting | Value | Where |
 |---|---|---|
 | Pricing tier | Standard | `aks.sku_tier` |
-| System pool | 2 x Standard_D8ds_v5 (dev: 2 x Standard_D4ds_v5, to save cost) | `aks.system_node_pool` |
-| User pool | 2 x Standard_D2ls_v5, label `shopsphere.io/pool=apps` | `aks.user_node_pools.user` |
+| System pool | 2 x Standard_D8ds_v5 (dev: 2 x Standard_D4ds_v5 with a 128 GiB ephemeral OS disk, to save cost) | `aks.system_node_pool` |
+| User pool | 2 x Standard_D2ls_v5, label `shopsphere.io/pool=apps` (dev: 64 GiB OS disk) | `aks.user_node_pools.user` |
 | Network | Azure CNI Overlay, Cilium data plane and network policy | `modules/aks` (fixed), ranges in `aks.network` |
 | Sign-in | local accounts with Kubernetes RBAC | `aks.authentication.mode` |
 | Container insights | enabled, managed identity, data collection rule included | `monitoring` |
@@ -71,11 +71,18 @@ AKS requires at least 4 vCPUs for a system pool, which is why Standard_D8ds_v5 i
 the system pool and Standard_D2ls_v5 the user pool. Swap the two `vm_size` values if
 you meant it the other way round and your region accepts it.
 
-Changing `vm_size` of a pool on a live cluster is an update, not a rebuild: the
-nodes are replaced through a temporary pool (`systemtmp`, `usertmp`). The cluster
-must be running (`scripts/ops/pause-resume.sh resume` first), the region needs vCPU
-quota for the old and the new nodes at the same time, and the pods of that pool
-restart on the new nodes. Deploy component `aks` after the change.
+Changing `vm_size` or the OS disk of a pool on a live cluster is an update, not a
+rebuild: the nodes are replaced through a temporary pool (`systemtmp`, `usertmp`).
+The cluster must be running (`scripts/ops/pause-resume.sh resume` first), the region
+needs vCPU quota for the old and the new nodes at the same time, and the pods of that
+pool restart on the new nodes. Deploy component `aks` after the change.
+
+OS disks: without `os_disk_type` and `os_disk_size_gb`, AKS picks a managed premium
+disk sized by the vCPU count (128 GiB below 8 vCPUs, 256 GiB from 8), billed per node
+while the node exists. `os_disk_type = "Ephemeral"` puts the OS disk on the local disk
+of the VM instead, at no extra cost; the VM size needs a local disk (the `d` in
+`Standard_D4ds_v5`) at least as large as `os_disk_size_gb`. A size without one, such
+as Standard_D2ls_v5, keeps a managed disk, which can be made smaller.
 
 Node pools are a map: add an entry to `aks.user_node_pools` to add a pool, use
 `auto_scaling = { min_count = 2, max_count = 5 }` instead of `node_count` to hand a
@@ -210,7 +217,9 @@ with cluster-admin rights to anyone holding the *Azure Kubernetes Service Cluste
 User Role* on the cluster. Terraform itself reads that kubeconfig on every refresh,
 so the pipeline's read-only plan identity holds this role too, and the Terraform
 state contains the credential. Keep the state storage private (it is: Entra-only,
-no public access) and restrict `aks.api_authorized_ip_ranges`. Switching to
+no public access) and restrict `aks.api_authorized_ip_ranges` (dev does; the stack
+adds the egress address of the cluster's nodes to the list by itself, see "Who can
+reach the cluster API" in `docs/RUNBOOK.md`). Switching to
 `entra_azure_rbac` later is a one-line change plus `admin_group_object_ids`.
 
 ## Istio add-on and the GitOps layer
