@@ -8,8 +8,16 @@
 # of the cluster, BEFORE scripts/bootstrap/bootstrap-cluster.sh. Running it
 # again keeps the app registration and its secret; --rotate issues a new one.
 #
+# --redirect-uri is where Entra ID sends the browser back after the sign-in:
+# the address Argo CD is opened at, followed by /auth/callback. Give it once
+# per address (the published one and the port-forward one); the list replaces
+# what the app registration had. For dev, published under /argocd of the shop
+# gateway (gitops/bootstrap/argocd-values-dev.yaml):
+#   --redirect-uri https://<shop host>/argocd/auth/callback
+#   --redirect-uri http://localhost:8080/argocd/auth/callback
+#
 # Usage: argocd-sso.sh [--name argocd-shopsphere-dev]
-#                      [--redirect-uri https://localhost:8080/auth/callback]
+#                      [--redirect-uri https://localhost:8080/auth/callback]...
 #                      [--rotate]
 set -euo pipefail
 
@@ -19,7 +27,8 @@ source "${ROOT}/scripts/lib/common.sh"
 require_cmd az kubectl
 
 APP_NAME="argocd-shopsphere-dev"
-REDIRECT_URI="https://localhost:8080/auth/callback"
+DEFAULT_REDIRECT_URI="https://localhost:8080/auth/callback"
+REDIRECT_URIS=()
 CLI_REDIRECT_URI="http://localhost:8085/auth/callback"    # argocd login --sso
 NAMESPACE="argocd"
 SECRET_NAME="argocd-sso"
@@ -28,11 +37,17 @@ ROTATE=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --name) APP_NAME="$2"; shift ;;
-    --redirect-uri) REDIRECT_URI="$2"; shift ;;
+    --redirect-uri) REDIRECT_URIS+=("$2"); shift ;;
     --rotate) ROTATE=true ;;
     *) die "unknown argument $1" ;;
   esac
   shift
+done
+[[ ${#REDIRECT_URIS[@]} -gt 0 ]] || REDIRECT_URIS=("${DEFAULT_REDIRECT_URI}")
+for uri in "${REDIRECT_URIS[@]}"; do
+  # Entra ID accepts plain http only for localhost
+  [[ "${uri}" =~ ^https://[^[:space:]]+/auth/callback$ || "${uri}" =~ ^http://localhost(:[0-9]+)?(/[^[:space:]]*)?/auth/callback$ ]] ||
+    die "--redirect-uri ${uri}: expected https://<address>/auth/callback (http only for localhost)"
 done
 
 tenant_id="$(az account show --query tenantId -o tsv)"
@@ -43,13 +58,13 @@ if [[ -z "${app_id}" ]]; then
   log_info "creating app registration ${APP_NAME}"
   app_id="$(az ad app create --display-name "${APP_NAME}" \
     --sign-in-audience AzureADMyOrg \
-    --web-redirect-uris "${REDIRECT_URI}" \
+    --web-redirect-uris "${REDIRECT_URIS[@]}" \
     --public-client-redirect-uris "${CLI_REDIRECT_URI}" \
     --query appId -o tsv)"
 else
   log_info "reusing app registration ${APP_NAME} (${app_id})"
   az ad app update --id "${app_id}" \
-    --web-redirect-uris "${REDIRECT_URI}" \
+    --web-redirect-uris "${REDIRECT_URIS[@]}" \
     --public-client-redirect-uris "${CLI_REDIRECT_URI}" >/dev/null
 fi
 
@@ -85,5 +100,7 @@ else
 fi
 
 log_info "app registration: ${APP_NAME}  client ID: ${app_id}"
-log_info "redirect URI:     ${REDIRECT_URI}"
+for uri in "${REDIRECT_URIS[@]}"; do
+  log_info "redirect URI:     ${uri}"
+done
 log_info "the client secret expires in one year: run this script with --rotate before then"

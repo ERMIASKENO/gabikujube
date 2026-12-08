@@ -1,16 +1,32 @@
 # dev overrides for Argo CD, layered on argocd-values.yaml by
 # scripts/bootstrap/bootstrap-cluster.sh (any argocd-values-<env>.yaml is).
 #
-# Access: Argo CD is not published on the internet in dev. Reach it with
-#   kubectl port-forward svc/argocd-server -n argocd 8080:443
-# and open https://localhost:8080 (the certificate is Argo CD's own, expect a
-# browser warning). Sign-in is Entra ID single sign-on only.
+# Access: Argo CD is published through the shop gateway, under its own path:
+#   https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com/argocd
+# It shares the address, the certificate and the port of the shop, so whoever
+# may open the shop (public_ingress.sources in infra/terraform envs/dev.tfvars)
+# may open the sign-in page, and nobody else. Sign-in is Entra ID single
+# sign-on only.
+#
+# The gateway ends TLS and passes the request on inside the cluster, so the
+# server itself speaks plain HTTP (server.insecure) and knows its path
+# (server.rootpath: it serves /argocd/..., the route below does not rewrite).
+#
+# When the gateway is down, the second address still works:
+#   kubectl port-forward svc/argocd-server -n argocd 8080:80
+# and open http://localhost:8080/argocd
 #
 # The app registration and its secret are created by
 # scripts/bootstrap/argocd-sso.sh, which stores both in the Kubernetes Secret
-# argocd-sso; nothing secret is kept in Git.
+# argocd-sso; nothing secret is kept in Git. Both addresses above must be
+# registered there as redirect URIs (<address>/auth/callback), see the usage
+# line of the script.
+#
+# A change in this file reaches the cluster with
+# scripts/bootstrap/bootstrap-cluster.sh (Argo CD is the one chart that is
+# installed by hand).
 global:
-  domain: localhost:8080
+  domain: shopsphere-dev-056836ea.westeurope.cloudapp.azure.com
 
 # one small replica of everything: dev has two user nodes
 redis-ha:
@@ -21,6 +37,22 @@ controller:
 server:
   replicas: 1
   autoscaling: { enabled: false }
+  # Route /argocd of the shop gateway to the server. The "https" listener
+  # admits routes from this namespace in the dev overlay
+  # (gitops/cluster-config/overlays/dev/kustomization.yaml).
+  httproute:
+    enabled: true
+    parentRefs:
+      - group: gateway.networking.k8s.io
+        kind: Gateway
+        name: shop-gateway
+        namespace: istio-ingress
+        sectionName: https
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /argocd
 repoServer:
   replicas: 1
   autoscaling: { enabled: false }
@@ -32,7 +64,15 @@ notifications:
   enabled: false
 
 configs:
+  params:
+    server.insecure: true
+    server.rootpath: /argocd
   cm:
+    url: https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com/argocd
+    statusbadge.url: https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com/argocd/
+    # Sign-in also works on the port-forward address (see the top of this file).
+    additionalUrls: |
+      - http://localhost:8080/argocd
     # dev is more lenient than the baseline about what the root app waits for:
     # a child that has been through a sync attempt and is still starting up
     # does not hold back what comes after it, even when that attempt failed on

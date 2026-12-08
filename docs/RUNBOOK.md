@@ -27,6 +27,27 @@ crash, the gateway with its address, and the latest warning events.
 client-certificate kubeconfig, Entra-enabled clusters go through `kubelogin`. A private
 API server is only reachable from inside the network (ops VM via Bastion).
 
+### Argo CD (dev)
+
+Argo CD is published through the shop gateway, under a path of the shop's name:
+`https://shopsphere-dev-056836ea.westeurope.cloudapp.azure.com/argocd`. It uses the address, the port and the
+certificate of the shop, so it opens for exactly the addresses that may open the shop
+("Who can reach the dev shop" below) and for nobody else. Sign-in is Entra ID single
+sign-on; administrators are listed by object ID in `gitops/bootstrap/argocd-values-dev.yaml`.
+
+| Task | How |
+|---|---|
+| Open Argo CD when the gateway is down | `kubectl port-forward svc/argocd-server -n argocd 8080:80`, then `http://localhost:8080/argocd` (plain HTTP, on your own machine only; sign-in works there too) |
+| Change a setting of Argo CD (path, sign-in, sizing) | edit `gitops/bootstrap/argocd-values-dev.yaml`, merge, then `scripts/bootstrap/bootstrap-cluster.sh --env dev --resource-group rg-shopsphere-dev --cluster aks-shopsphere-dev`: Argo CD is the one chart that is installed by hand, a merge alone changes nothing |
+| Change the address Argo CD is opened at | the same file (`configs.cm.url`, `additionalUrls`, the route), then tell Entra ID: `scripts/bootstrap/argocd-sso.sh --redirect-uri <address>/auth/callback`, once per address. The list replaces the registered one, so name all of them |
+| `/argocd` answers `404` | the route is not attached to the gateway: `kubectl get httproute argocd-server -n argocd -o jsonpath='{.status.parents[*].conditions}'` gives the reason. `NotAllowedByListeners`: the `https` listener of the dev overlay does not admit the `argocd` namespace (`gitops/cluster-config/overlays/dev/kustomization.yaml`) or that change is not synced yet. No route at all: `bootstrap-cluster.sh` has not run since the route was added |
+| The sign-in ends at Microsoft with `AADSTS50011` (redirect URI mismatch) | the address is not registered: run `argocd-sso.sh` with both redirect URIs, see the comment at the top of the script |
+| The page loads without styles, or keeps redirecting | `server.rootpath` and the path of the route differ, or `configs.cm.url` does not end in the same path |
+
+Whoever is admitted to the shop reaches this sign-in page. Before `public_ingress.sources`
+goes back to `["Internet"]`, decide whether Argo CD should stay published: remove
+`server.httproute` from the values file and run `bootstrap-cluster.sh` to take it off the gateway.
+
 ## Releases
 
 | Task | How |
@@ -193,6 +214,44 @@ Layout, components and the deploy workflow are described in
   shows what the cluster can move to.
 * Front Door can't reach the origin after a Front Door change: run
   `scripts/ops/approve-frontdoor-pls.sh --node-resource-group rg-shopsphere-prod-nodes`.
+
+## Monitoring disks
+
+Prometheus and Tempo keep their data on Azure disks, which cost the same whether the
+environment runs or is paused. The sizes are per environment:
+`gitops/envs/<env>/platform/kube-prometheus-stack.yaml` (`storageSpec`, `retentionSize`)
+and `gitops/envs/<env>/platform/tempo.yaml` (`persistence.size`); without them the
+baseline of `gitops/platform/values/` applies (50 GiB premium SSD, 20 GiB).
+
+A volume never shrinks, and Kubernetes does not let the size in a StatefulSet change
+afterwards. A smaller size in Git therefore only applies to a volume that is created
+anew: the old one is deleted by hand, with what it holds (the metrics and traces of
+the last days, nothing the shop needs). After the change is merged, on a running cluster:
+
+```bash
+# Prometheus: the operator rebuilds the StatefulSet by itself; go on once this prints the new size
+kubectl get statefulset prometheus-kube-prometheus-stack-prometheus -n monitoring -o jsonpath='{.spec.volumeClaimTemplates[0].spec.resources.requests.storage}{"\n"}'
+kubectl delete pvc prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0 -n monitoring --wait=false
+kubectl delete pod prometheus-kube-prometheus-stack-prometheus-0 -n monitoring
+
+# Tempo: Argo CD cannot change the StatefulSet (its sync fails with "updates to statefulset spec ... are forbidden") and creates it anew once it is gone
+kubectl delete pvc storage-tempo-0 -n monitoring --wait=false
+kubectl delete statefulset tempo -n monitoring
+
+kubectl get pvc -n monitoring        # both claims are back, Bound, with the new sizes
+```
+
+* The claim is deleted first and without waiting: it stays until its pod is gone, and
+  the new pod then gets a new claim instead of the old one.
+* Tempo does not come back within a few minutes: Argo CD gave up on its sync before the
+  StatefulSet was removed. Start the sync of application `tempo` in Argo CD, or run
+  `scripts/bootstrap/bootstrap-cluster.sh`, which starts given-up syncs again.
+* A claim comes back with the old size: the new size had not reached the cluster yet
+  (first command above; for Tempo, the application `tempo` in Argo CD must show the merged
+  commit). Repeat the two deletes.
+* The Azure disks of the old claims are removed with them:
+  `az disk list -g rg-<project>-<env>-nodes -o table` shows what is left. The 8 GiB disk
+  of `cost-analysis-agent` belongs to the AKS cost analysis add-on and is not ours to size.
 
 ## Disaster recovery
 

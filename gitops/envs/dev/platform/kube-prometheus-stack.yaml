@@ -3,6 +3,16 @@ prometheus:
   prometheusSpec:
     replicas: 1
     retention: 3d
+    # Three days of metrics of a small cluster need no 50 GiB premium disk: a
+    # 16 GiB standard SSD, and Prometheus drops the oldest data before it fills.
+    # An existing volume does not shrink by itself, see "Monitoring disks" in
+    # docs/RUNBOOK.md.
+    retentionSize: 12GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: managed-csi
+          resources: { requests: { storage: 16Gi } }
 alertmanager:
   alertmanagerSpec:
     replicas: 1

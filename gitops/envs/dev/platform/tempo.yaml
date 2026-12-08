@@ -1,0 +1,5 @@
+# dev keeps three days of traces of a shop with next to no traffic: 8 GiB
+# instead of the 20 GiB of the baseline. An existing volume does not shrink by
+# itself, see "Monitoring disks" in docs/RUNBOOK.md.
+persistence:
+  size: 8Gi
