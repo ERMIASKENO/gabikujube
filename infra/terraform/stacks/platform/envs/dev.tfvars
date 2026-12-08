@@ -144,7 +144,7 @@ ci_principal_id = ""
 # certificate keeps renewing. See "Who can reach the dev shop" in docs/RUNBOOK.md.
 public_ingress = {
   ports          = [80, 443]
-  sources        = ["178.43.242.96/32"]
+  sources        = ["178.43.242.96/32", "78.11.122.50/32"]
   internet_ports = [80]
 }
 
