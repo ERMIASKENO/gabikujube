@@ -10,7 +10,7 @@ const script = await readFile('src/app.js', 'utf8');
 const pictures = await readdir('src/img');
 
 test('the page loads one script and one style sheet, both from this shop', () => {
-  assert.deepEqual(page.match(/<script[^>]*>/g), ['<script type="module" src="/assets/app.js?v=__ASSET_VERSION__">']);
+  assert.deepEqual(page.match(/<script[^>]*>/gi), ['<script type="module" src="/assets/app.js?v=__ASSET_VERSION__">']);
   assert.match(page, /<link rel="stylesheet" href="\/assets\/styles\.css\?v=__ASSET_VERSION__" \/>/);
   assert.ok(!/<style/i.test(page));
   assert.ok(!/\sstyle\s*=/i.test(page), 'inline styles are refused by the content policy');
