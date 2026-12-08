@@ -46,8 +46,13 @@ aks = {
     mode = "local_kubernetes_rbac"
   }
 
+  # 4 vCPUs / 16 GiB per node, half of the Standard_D8ds_v5 that staging and
+  # prod use, to save cost. AKS requires at least 4 vCPUs for a system pool.
+  # Changing vm_size on a live cluster replaces the nodes through a temporary
+  # pool (systemtmp): the cluster must be running (resume it first), and the
+  # region needs vCPU quota for the old and the new nodes at the same time.
   system_node_pool = {
-    vm_size    = "Standard_D8ds_v5"
+    vm_size    = "Standard_D4ds_v5"
     node_count = 2
   }
 

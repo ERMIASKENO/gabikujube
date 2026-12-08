@@ -139,8 +139,9 @@ GitHub, which runs smoke tests and records the deployment.
 
 ## Cost warning
 
-Every environment runs the Standard AKS tier with two Standard_D8ds_v5 system nodes
-and two Standard_D2ls_v5 user nodes, which costs real money around the clock; pause the
+Every environment runs the Standard AKS tier with two system nodes (Standard_D4ds_v5
+in dev, Standard_D8ds_v5 in staging and prod) and two Standard_D2ls_v5 user nodes,
+which costs real money around the clock; pause the
 dev environment when idle (`scripts/ops/pause-resume.sh pause --env dev`, back with
 `resume`) or destroy it. The optional components add more: Front Door Premium, Service
 Bus Premium and zone-redundant PostgreSQL in staging and prod, burstable PostgreSQL and

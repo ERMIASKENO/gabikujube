@@ -57,7 +57,7 @@ Set in `variables.tf` as defaults and repeated in `envs/dev.tfvars` so it is vis
 | Setting | Value | Where |
 |---|---|---|
 | Pricing tier | Standard | `aks.sku_tier` |
-| System pool | 2 x Standard_D8ds_v5 | `aks.system_node_pool` |
+| System pool | 2 x Standard_D8ds_v5 (dev: 2 x Standard_D4ds_v5, to save cost) | `aks.system_node_pool` |
 | User pool | 2 x Standard_D2ls_v5, label `shopsphere.io/pool=apps` | `aks.user_node_pools.user` |
 | Network | Azure CNI Overlay, Cilium data plane and network policy | `modules/aks` (fixed), ranges in `aks.network` |
 | Sign-in | local accounts with Kubernetes RBAC | `aks.authentication.mode` |
@@ -70,6 +70,12 @@ Set in `variables.tf` as defaults and repeated in `envs/dev.tfvars` so it is vis
 AKS requires at least 4 vCPUs for a system pool, which is why Standard_D8ds_v5 is
 the system pool and Standard_D2ls_v5 the user pool. Swap the two `vm_size` values if
 you meant it the other way round and your region accepts it.
+
+Changing `vm_size` of a pool on a live cluster is an update, not a rebuild: the
+nodes are replaced through a temporary pool (`systemtmp`, `usertmp`). The cluster
+must be running (`scripts/ops/pause-resume.sh resume` first), the region needs vCPU
+quota for the old and the new nodes at the same time, and the pods of that pool
+restart on the new nodes. Deploy component `aks` after the change.
 
 Node pools are a map: add an entry to `aks.user_node_pools` to add a pool, use
 `auto_scaling = { min_count = 2, max_count = 5 }` instead of `node_count` to hand a
