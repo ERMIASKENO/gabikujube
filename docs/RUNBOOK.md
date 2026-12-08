@@ -294,6 +294,43 @@ kubectl get pvc -n monitoring        # both claims are back, Bound, with the new
   `az disk list -g rg-<project>-<env>-nodes -o table` shows what is left. The 8 GiB disk
   of `cost-analysis-agent` belongs to the AKS cost analysis add-on and is not ours to size.
 
+## CPU reserved on the system nodes
+
+A pod is placed by what it reserves (its CPU request), not by what it uses.
+The two `Standard_D4ds_v5` system nodes of dev offer 3860m each. Per node:
+
+```bash
+kubectl describe nodes | grep -E '^Name:|^  cpu '   # reserved, and the share of the node
+kubectl top nodes                                    # really used
+```
+
+Measured in dev on 8 December 2026, both system nodes together (about 5750m
+of 7720m reserved; the list held pods in every state, so a figure can be one
+pod too high):
+
+| Reserved by | CPU | Can it be less |
+|---|---|---|
+| Mesh control plane (`istiod`, two pods of 500m) | 1000m | no: the AKS add-on does not go below two replicas |
+| Kyverno | 800m | dev runs one admission and one background controller (`gitops/envs/dev/platform/kyverno.yaml`): 400m |
+| Agents on every node (Cilium, CNS, CSI drivers, mesh CNI and others) | 820m | no |
+| Container insights (`ama-logs`) | 510m | only by switching it off |
+| KEDA add-on | 420m | only by switching it off: the shop chart scales with it |
+| Vertical pod autoscaler add-on | 400m | off in dev (`aks.addons` in `envs/dev.tfvars`): 0 |
+| `metrics-server`, CoreDNS, workload identity webhook | 730m | no |
+| Azure Policy add-on (`gatekeeper-system`, `azure-policy`) | 360m | only by switching it off: policies assigned above the subscription use it |
+| Argo CD | 250m | `gitops/bootstrap/argocd-values-dev.yaml` |
+
+* cert-manager, External Secrets, Argo Rollouts, Reloader and the monitoring
+  stack reserve next to nothing (no CPU request), so fewer replicas of them
+  free nothing here.
+* After a resume the pods are not spread evenly: one system node can show 99%
+  while the other shows 50%. That is no fault as long as the other node has
+  room, a new pod goes there. `Pending` pods with `Insufficient cpu` in
+  `kubectl describe pod` mean that no node has room left.
+* An add-on is switched per environment with `aks.addons` in
+  `envs/<env>.tfvars` (component `aks`); a replica count with a file in
+  `gitops/envs/<env>/platform/` (Argo CD applies it by itself).
+
 ## Disaster recovery
 
 * PostgreSQL: point-in-time restore (35 days in prod) to a new server, then switch the

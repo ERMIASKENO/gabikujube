@@ -1,0 +1,12 @@
+# dev: one admission controller and one background controller, where the
+# baseline runs three and two. Every Kyverno pod reserves 100m CPU, so this
+# gives 300m back to the two 4-vCPU system nodes ("CPU reserved on the system
+# nodes" in docs/RUNBOOK.md).
+# The price: while the single admission controller restarts (seconds), the
+# API server refuses what the policies check, pod creates outside kube-system
+# and kyverno among it. Argo CD and the Deployments repeat those by themselves.
+# staging and prod keep the baseline.
+admissionController:
+  replicas: 1
+backgroundController:
+  replicas: 1
