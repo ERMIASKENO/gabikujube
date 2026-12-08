@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">
+  <title>Mountains at sunrise</title>
+  <rect width="640" height="320" fill="#f6c58f"/>
+  <rect width="640" height="150" fill="#f9dcb4"/>
+  <circle cx="468" cy="132" r="54" fill="#fff1c9"/>
+  <path d="M0 230l120-110 90 70 110-130 120 120 80-60 120 110v90H0z" fill="#3f7c85"/>
+  <path d="M320 60l34 34-20 6-14-12-16 16-12-10z" fill="#ffffff"/>
+  <path d="M120 120l26 20-18 4-10-8-12 10-10-4z" fill="#ffffff"/>
+  <path d="M0 262l150-70 130 60 140-80 220 96v52H0z" fill="#255c66"/>
+  <path d="M0 292q160-40 320-10t320-16v54H0z" fill="#17404a"/>
+  <g fill="#0f2f38">
+    <path d="M86 300l18-52 18 52zM122 304l14-40 14 40zM520 298l18-56 18 56zM556 302l13-38 13 38z"/>
+  </g>
+  <path d="M250 320q30-60 90-74t110-60" fill="none" stroke="#f9dcb4" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 14"/>
+</svg>

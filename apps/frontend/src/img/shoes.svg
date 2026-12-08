@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <title>Trail running shoe</title>
+  <rect width="400" height="300" fill="#eef4f6"/>
+  <ellipse cx="204" cy="238" rx="158" ry="11" fill="#d3dfe4"/>
+  <path d="M58 206h290q6 0 6 8v6q0 12-16 12H76q-18 0-18-14z" fill="#1c2733"/>
+  <path d="M70 232l8-10h18l-6 10zm44 0l8-10h18l-6 10zm44 0l8-10h18l-6 10zm44 0l8-10h18l-6 10zm44 0l8-10h18l-6 10zm44 0l8-10h18l-6 10z" fill="#3a4a5a"/>
+  <path d="M60 206l6-84q2-16 18-14l34 6q10 34 52 40l62-8q64 8 104 40 12 10 12 24z" fill="#f26b3a"/>
+  <path d="M60 206l2-28q60 22 150 20 82-2 136 8z" fill="#d94f22"/>
+  <path d="M118 114q10 34 52 40l62-8-20 30q-70 4-104-22z" fill="#ffd9c7"/>
+  <path d="M66 122q2-16 18-14l34 6q-4 22-22 28-18 4-32-4z" fill="#27394b"/>
+  <path d="M250 150q52 8 86 32-34-6-70-4z" fill="#27394b"/>
+  <g fill="none" stroke="#1c2733" stroke-width="5" stroke-linecap="round">
+    <path d="M140 138l22 26M162 148l22 22M186 154l20 20M210 152l14 18"/>
+  </g>
+  <path d="M96 190q40 10 96 6" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>
+</svg>

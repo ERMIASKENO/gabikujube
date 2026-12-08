@@ -1,7 +1,18 @@
 // Storefront SPA. All calls go to same-origin /api/*; the Istio Gateway
 // (HTTPRoute) fans them out to the right microservice, so the browser never
 // needs CORS or to know internal service names.
+//
+// This file is the part that touches the page and the network. What a page
+// shows is in views.js, what an address means and what a cart costs is in
+// shop.js, the sign-in rules are in account.js.
 import { accountMessage, checkoutMessage, liveSession, needsSignIn, orderHeaders, sessionFromLogin } from './account.js';
+import {
+  PLACEHOLDER, cartLines, cartSummary, categoriesOf, money, pageTitle, parseRoute, productsPath, rememberViewed,
+  routeHref, sortProducts, viewedFrom,
+} from './shop.js';
+import {
+  cartView, categoryNav, categoryOptions, errorView, homeView, loadingView, notFoundView, productView, resultsView, shelf,
+} from './views.js';
 
 // The cart belongs to this browser, signed in or not.
 const userId = localStorage.getItem('uid') ?? crypto.randomUUID();
@@ -12,8 +23,14 @@ localStorage.setItem('uid', userId);
 let session = null;
 let checkoutAfterSignIn = false;
 
+// The whole catalogue, loaded once: the header, the home page and the cart
+// (which stores product numbers only) take names, pictures and prices from it.
+const shop = { products: [], byId: new Map(), categories: [], cart: [] };
+
+const RELATED = 4; // products on a "you may also like" shelf
+
 const $ = (id) => document.getElementById(id);
-const money = (cents, cur = 'EUR') => new Intl.NumberFormat('en', { style: 'currency', currency: cur }).format(cents / 100);
+const show = (id, markup) => { $(id).innerHTML = String(markup); };
 
 async function api(path, { headers = {}, ...opts } = {}) {
   const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', ...headers } });
@@ -26,34 +43,192 @@ async function api(path, { headers = {}, ...opts } = {}) {
   return res.status === 204 ? null : res.json();
 }
 
-async function renderProducts(q = '') {
-  const products = await api(`/api/products${q ? `?q=${encodeURIComponent(q)}` : ''}`);
-  $('products').replaceChildren(...products.map((p) => {
-    const card = document.createElement('article');
-    card.className = 'card';
-    card.innerHTML = `<h3></h3><p class="desc"></p><p class="price"></p><button type="button">Add to cart</button>`;
-    card.querySelector('h3').textContent = p.name;
-    card.querySelector('.desc').textContent = p.description;
-    card.querySelector('.price').textContent = money(p.priceCents, p.currency);
-    card.querySelector('button').onclick = () => addToCart(p.id);
-    return card;
-  }));
+// ---------------------------------------------------------------- catalogue
+
+async function loadCatalogue() {
+  shop.products = await api('/api/products');
+  shop.byId = new Map(shop.products.map((p) => [p.id, p]));
+  shop.categories = categoriesOf(shop.products);
 }
 
-async function renderCart() {
-  const cart = await api(`/api/cart/${userId}`);
-  $('cart-count').textContent = cart.items.reduce((n, i) => n + i.quantity, 0);
-  $('cart-items').replaceChildren(...cart.items.map((i) => {
-    const li = document.createElement('li');
-    li.textContent = `${i.productId} × ${i.quantity}`;
-    return li;
-  }));
+/** Products the recommendation service names for one product; none when it does not answer. */
+async function related(productId) {
+  try {
+    const answer = await api(`/api/recommendations?productId=${encodeURIComponent(productId)}&limit=${RELATED}`);
+    return answer.recommendations.map((id) => shop.byId.get(id)).filter(Boolean);
+  } catch {
+    return []; // a shelf less, never a broken page
+  }
 }
 
-async function addToCart(productId) {
-  await api(`/api/cart/${userId}/items`, { method: 'POST', body: JSON.stringify({ productId, quantity: 1 }) });
-  await renderCart();
+const viewed = () => viewedFrom(localStorage.getItem('viewed'));
+
+// -------------------------------------------------------------------- pages
+
+let turn = 0; // the latest address wins: a slow answer for an earlier one is dropped
+let shownPage = '';
+
+async function showRoute() {
+  const route = parseRoute(window.location.hash);
+  const mine = ++turn;
+  const current = () => mine === turn;
+
+  show('categories', categoryNav(shop.categories, route.view === 'category' ? route.category : ''));
+  show('search-category', categoryOptions(shop.categories, route.category ?? ''));
+  if (document.activeElement !== $('search')) $('search').value = route.view === 'search' ? route.q : '';
+
+  // a new page starts at its top; typing in the search box stays where it is
+  const page = `${route.view}/${route.id ?? route.category ?? ''}`;
+  if (page !== shownPage) window.scrollTo(0, 0);
+  shownPage = page;
+
+  try {
+    if (route.view === 'home') {
+      document.title = pageTitle(route);
+      show('view', homeView(shop));
+      const history = viewed().map((id) => shop.byId.get(id)).filter(Boolean);
+      show('recent', shelf('Recently viewed', history));
+      if (history.length > 0) {
+        const picks = await related(history[0].id);
+        if (current()) show('for-you', shelf(`Because you viewed ${history[0].name}`, picks));
+      }
+    } else if (route.view === 'category' || route.view === 'search') {
+      document.title = pageTitle(route);
+      const products = await api(productsPath(route));
+      if (current()) show('view', resultsView({ route, products: sortProducts(products, route.sort), categories: shop.categories }));
+    } else if (route.view === 'product') {
+      const product = shop.byId.get(route.id) ?? await api(`/api/products/${encodeURIComponent(route.id)}`);
+      if (!current()) return;
+      document.title = pageTitle(route, product);
+      show('view', productView(product));
+      localStorage.setItem('viewed', JSON.stringify(rememberViewed(viewed(), product.id)));
+      const picks = await related(product.id);
+      if (current()) show('related', shelf('You may also like', picks));
+    } else {
+      document.title = pageTitle(route);
+      show('view', notFoundView());
+    }
+  } catch (e) {
+    if (!current()) return;
+    if (e.status === 404) {
+      show('view', notFoundView());
+    } else {
+      console.error(e);
+      show('view', errorView());
+    }
+  }
 }
+
+function navigate(route, { replace = false } = {}) {
+  const hash = routeHref(route);
+  if (hash === (window.location.hash || '#/')) return showRoute();
+  // both raise "hashchange", which shows the page
+  if (replace) window.location.replace(hash);
+  else window.location.hash = hash;
+  return undefined;
+}
+
+function search({ typing = false } = {}) {
+  const q = $('search').value.trim();
+  const category = $('search-category').value;
+  let route = { view: 'home' };
+  if (q) route = { view: 'search', q, category };
+  else if (category) route = { view: 'category', category };
+  // every letter typed must not become a step of the Back button
+  navigate(route, { replace: typing && parseRoute(window.location.hash).view === 'search' });
+}
+
+async function start() {
+  show('view', loadingView());
+  try {
+    await loadCatalogue();
+  } catch (e) {
+    console.error(e);
+    show('view', errorView());
+    return;
+  }
+  renderCart(); // the names and prices of its lines are known now
+  await showRoute();
+}
+
+// --------------------------------------------------------------------- cart
+
+let toastTimer;
+
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3000);
+  toastTimer.unref?.(); // Node only: a waiting toast must not keep a test run alive
+}
+
+function renderCart() {
+  const lines = cartLines(shop.cart, shop.byId);
+  const { count } = cartSummary(lines);
+  $('cart-count').textContent = count;
+  show('cart-items', cartView(lines));
+  $('checkout').disabled = count === 0;
+  $('empty-cart').hidden = count === 0;
+}
+
+async function loadCart() {
+  shop.cart = (await api(`/api/cart/${userId}`)).items;
+  renderCart();
+}
+
+async function addToCart(productId, quantity = 1) {
+  try {
+    const cart = await api(`/api/cart/${userId}/items`, { method: 'POST', body: JSON.stringify({ productId, quantity }) });
+    shop.cart = cart.items;
+    renderCart();
+    toast(`Added to cart: ${shop.byId.get(productId)?.name ?? productId}`);
+  } catch (e) {
+    console.error(e);
+    toast('The cart did not answer. Nothing was added: try again.');
+  }
+}
+
+async function emptyCart() {
+  try {
+    await api(`/api/cart/${userId}`, { method: 'DELETE' });
+    shop.cart = [];
+    renderCart();
+    $('checkout-result').textContent = '';
+  } catch (e) {
+    console.error(e);
+    toast('The cart did not answer. Nothing was removed: try again.');
+  }
+}
+
+// ------------------------------------------------------------------- panels
+
+function syncBackdrop() {
+  $('backdrop').hidden = $('cart').hidden && $('account').hidden;
+}
+
+function openCart() {
+  $('cart').hidden = false;
+  syncBackdrop();
+}
+
+function closeCart() {
+  $('cart').hidden = true;
+  syncBackdrop();
+}
+
+function closeAccount() {
+  $('account').hidden = true;
+  syncBackdrop();
+}
+
+/** Close what is on top: the account form first, then the cart. */
+function closeTop() {
+  if (!$('account').hidden) closeAccount();
+  else if (!$('cart').hidden) closeCart();
+}
+
+// ------------------------------------------------------------------ account
 
 function renderAccount() {
   session = liveSession(session);
@@ -62,6 +237,7 @@ function renderAccount() {
 
 function showAccount(message = '') {
   $('account').hidden = false;
+  syncBackdrop();
   $('account-result').textContent = message;
   $('email').focus();
 }
@@ -90,7 +266,7 @@ async function signIn(createAccount) {
   }
   $('password').value = '';
   $('account-result').textContent = '';
-  $('account').hidden = true;
+  closeAccount();
   renderAccount();
   if (checkoutAfterSignIn) {
     checkoutAfterSignIn = false;
@@ -99,7 +275,7 @@ async function signIn(createAccount) {
 }
 
 async function checkout() {
-  $('cart').hidden = false;
+  openCart();
   renderAccount();
   if (!session) {
     // The gateway refuses orders without a token: ask before sending one.
@@ -116,7 +292,7 @@ async function checkout() {
       body: JSON.stringify({ userId, country: 'PL', cardToken: 'tok_visa' }),
     });
     $('checkout-result').textContent = `Order ${order.orderId}: ${order.status} (total ${money(order.totalCents)})`;
-    await renderCart();
+    await loadCart();
   } catch (e) {
     $('checkout-result').textContent = checkoutMessage(e);
     if (needsSignIn(e)) {
@@ -128,9 +304,41 @@ async function checkout() {
   }
 }
 
-let t;
-$('search').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => renderProducts(e.target.value), 250); });
-$('cart-button').addEventListener('click', () => { $('cart').hidden = !$('cart').hidden; });
+// ------------------------------------------------------------------- events
+
+// Products, shelves and cart lines are redrawn all the time, so their buttons
+// carry data-action and one listener per region does the work.
+function onAction(e) {
+  const el = e.target.closest?.('[data-action]');
+  if (!el) return undefined;
+  switch (el.dataset.action) {
+    case 'add': {
+      const box = el.dataset.quantityFrom ? $(el.dataset.quantityFrom) : null;
+      const quantity = Number.parseInt(box?.value ?? '1', 10);
+      return addToCart(el.dataset.id, Number.isInteger(quantity) && quantity >= 1 && quantity <= 99 ? quantity : 1);
+    }
+    case 'open-cart': return openCart();
+    case 'reload': return start();
+    default: return undefined;
+  }
+}
+
+function onChange(e) {
+  if (e.target.dataset?.action !== 'sort') return;
+  const route = parseRoute(window.location.hash);
+  if (route.view === 'category' || route.view === 'search') navigate({ ...route, sort: e.target.value });
+}
+
+let typing;
+$('view').addEventListener('click', onAction);
+$('view').addEventListener('change', onChange);
+$('cart-items').addEventListener('click', onAction);
+$('search-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(typing); search(); });
+$('search').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => search({ typing: true }), 250); });
+$('search-category').addEventListener('change', () => search());
+$('cart-button').addEventListener('click', () => { if ($('cart').hidden) openCart(); else closeCart(); });
+$('cart-close').addEventListener('click', closeCart);
+$('empty-cart').addEventListener('click', emptyCart);
 $('checkout').addEventListener('click', checkout);
 $('account-button').addEventListener('click', () => {
   if (liveSession(session)) {
@@ -138,13 +346,29 @@ $('account-button').addEventListener('click', () => {
   } else if ($('account').hidden) {
     showAccount();
   } else {
-    $('account').hidden = true;
+    closeAccount();
   }
 });
+$('account-close').addEventListener('click', closeAccount);
 $('account-form').addEventListener('submit', (e) => { e.preventDefault(); signIn(false); });
 $('create-account').addEventListener('click', () => signIn(true));
+$('backdrop').addEventListener('click', closeTop);
+$('skip').addEventListener('click', (e) => { e.preventDefault(); $('view').focus(); });
+$('to-top').addEventListener('click', () => window.scrollTo(0, 0));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTop(); });
+// A picture that does not load is replaced once. "error" does not bubble, so
+// this listens on the way down (capture).
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img?.tagName === 'IMG' && !img.dataset.fallback) {
+    img.dataset.fallback = 'true';
+    img.src = PLACEHOLDER;
+  }
+}, true);
+window.addEventListener('hashchange', showRoute);
 $('build').textContent = __APP_VERSION__; // eslint-disable-line no-undef
 
 renderAccount();
-renderProducts().catch(console.error);
-renderCart().catch(console.error);
+renderCart();
+start().catch(console.error);
+loadCart().catch(console.error);
