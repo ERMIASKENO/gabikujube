@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <title>Insulated bottle</title>
+  <rect width="400" height="300" fill="#edf5f1"/>
+  <ellipse cx="200" cy="270" rx="70" ry="8" fill="#d2e2da"/>
+  <rect x="176" y="30" width="48" height="34" rx="8" fill="#22323b"/>
+  <path d="M184 22h32q6 0 6 6v6h-44v-6q0-6 6-6z" fill="#3a4a5a"/>
+  <path d="M170 64h60l10 30v158q0 16-16 16h-48q-16 0-16-16V94z" fill="#2a9d8f"/>
+  <path d="M170 64h60l10 30h-80z" fill="#21867a"/>
+  <path d="M160 150h80v44h-80z" fill="#e9f5f2"/>
+  <path d="M184 172l10-14 8 10 6-6 10 10z" fill="#2a9d8f"/>
+  <path d="M176 100v140" fill="none" stroke="#7fd1c6" stroke-width="6" stroke-linecap="round"/>
+</svg>

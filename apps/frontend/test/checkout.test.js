@@ -1,61 +1,12 @@
-// The storefront script against a stand-in for the browser: enough of the
-// page for src/app.js to run, and a fetch that answers like the gateway does
-// (orders need a token, everything else is open).
+// The storefront script against a stand-in for the browser (test/browser.js):
+// what the checkout does with and without a sign-in.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { browser } from './browser.js';
 
-const calls = [];
-const elements = new Map();
-const listeners = new Map();
-const accounts = new Map();
-let cart = [{ productId: 'sku-1001', quantity: 1 }];
-
-function element(id) {
-  if (!elements.has(id)) {
-    elements.set(id, {
-      id, hidden: id === 'cart' || id === 'account', textContent: '', value: '', children: [],
-      addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
-      replaceChildren(...nodes) { this.children = nodes; },
-      reportValidity() { return true; },
-      focus() {},
-    });
-  }
-  return elements.get(id);
-}
-
-const answer = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-
-globalThis.__APP_VERSION__ = 'test';
-globalThis.document = { getElementById: element, createElement: () => ({ textContent: '' }) };
-// defined, not assigned: newer Node versions ship a localStorage of their own
-Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => 'browser-1', setItem() {} }, configurable: true, writable: true });
-globalThis.fetch = async (path, opts = {}) => {
-  const body = opts.body ? JSON.parse(opts.body) : undefined;
-  calls.push({ path, method: opts.method ?? 'GET', headers: opts.headers, body });
-  if (path.startsWith('/api/products')) return answer(200, []);
-  if (path === '/api/cart/browser-1') return answer(200, { items: cart });
-  if (path === '/api/users/register') {
-    if (accounts.has(body.email)) return answer(409, { error: 'already registered' });
-    accounts.set(body.email, body.password);
-    return answer(201, { id: 'u-1', email: body.email });
-  }
-  if (path === '/api/users/login') {
-    return accounts.get(body.email) === body.password
-      ? answer(200, { accessToken: 'token-1', tokenType: 'Bearer', expiresIn: 900 })
-      : answer(401, { error: 'invalid credentials' });
-  }
-  if (path === '/api/orders') {
-    if (opts.headers.authorization !== 'Bearer token-1') return answer(403, null);
-    cart = [];
-    return answer(201, { orderId: 'ord_1', status: 'paid', totalCents: 2599 });
-  }
-  return answer(404, null);
-};
+const { element, fire, sent, settle } = browser({ cart: [{ productId: 'sku-1001', quantity: 1 }] });
 
 await import('../src/app.js');
-const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
-const fire = async (id, type) => { await listeners.get(`${id}:${type}`)({ preventDefault() {} }); await settle(); };
-const sent = (path) => calls.filter((c) => c.path === path);
 
 test('checkout without a sign-in asks for one and sends no order', async () => {
   await settle();

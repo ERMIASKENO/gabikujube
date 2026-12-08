@@ -1,7 +1,11 @@
-// Bundles + minifies the SPA, fingerprints nothing (nginx sets cache headers
-// by path instead), and bakes the build version in at compile time.
+// Bundles + minifies the SPA and bakes the build version in at compile time.
+// File names carry no fingerprint (nginx sets cache headers by path instead);
+// index.html asks for the bundle with ?v=<version>, so a browser that kept the
+// files of the previous release fetches the new ones.
 import { build } from 'esbuild';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+
+const version = process.env.APP_VERSION ?? 'dev';
 
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist/assets', { recursive: true });
@@ -12,7 +16,10 @@ await build({
   minify: true,
   sourcemap: false,
   target: ['es2022'],
-  define: { __APP_VERSION__: JSON.stringify(process.env.APP_VERSION ?? 'dev') },
+  define: { __APP_VERSION__: JSON.stringify(version) },
 });
-await cp('src/index.html', 'dist/index.html');
+// product pictures: the catalogue names them as /img/<file>.svg
+await cp('src/img', 'dist/img', { recursive: true });
+const page = await readFile('src/index.html', 'utf8');
+await writeFile('dist/index.html', page.replaceAll('__ASSET_VERSION__', encodeURIComponent(version)));
 console.log('built dist/');

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <title>Merino hoodie</title>
+  <rect width="400" height="300" fill="#f1f0ec"/>
+  <ellipse cx="200" cy="268" rx="120" ry="9" fill="#dedccf"/>
+  <path d="M146 62l-64 30q-14 8-18 24l-22 96 44 12 22-70v106h184V154l22 70 44-12-22-96q-4-16-18-24l-64-30z" fill="#4f6d7a"/>
+  <path d="M146 62q-8 30 10 52l44 30 44-30q18-22 10-52-26-16-54-16t-54 16z" fill="#3d5763"/>
+  <path d="M166 74q-2 22 10 36l24 18 24-18q12-14 10-36-16-8-34-8t-34 8z" fill="#22323b"/>
+  <path d="M152 196h96v40q0 8-8 8h-80q-8 0-8-8z" fill="#3d5763"/>
+  <path d="M108 250h184v10H108z" fill="#3d5763"/>
+  <g fill="none" stroke="#e8e4d8" stroke-width="4" stroke-linecap="round">
+    <path d="M186 124v52M214 124v44"/>
+  </g>
+  <circle cx="186" cy="180" r="4" fill="#e8e4d8"/>
+  <circle cx="214" cy="172" r="4" fill="#e8e4d8"/>
+</svg>

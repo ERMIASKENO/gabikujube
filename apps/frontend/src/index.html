@@ -3,45 +3,79 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="ShopSphere: outdoor shoes, clothing and essentials." />
   <title>ShopSphere</title>
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="icon" type="image/svg+xml" href="/img/favicon.svg" />
+  <!-- ?v= makes a browser fetch the files of a new release instead of the ones it kept -->
+  <link rel="stylesheet" href="/assets/styles.css?v=__ASSET_VERSION__" />
 </head>
 <body>
-  <header>
-    <h1>ShopSphere</h1>
-    <input id="search" type="search" placeholder="Search products…" aria-label="Search products" />
-    <button id="cart-button" type="button">Cart (<span id="cart-count">0</span>)</button>
-    <button id="account-button" type="button">Sign in</button>
+  <a id="skip" class="skip" href="#/">Skip to the products</a>
+  <header class="top">
+    <a class="logo" href="#/" aria-label="ShopSphere, home">Shop<span>Sphere</span></a>
+    <form id="search-form" class="search" role="search">
+      <label class="visually-hidden" for="search-category">Search in</label>
+      <select id="search-category"><option value="">All</option></select>
+      <label class="visually-hidden" for="search">Search products</label>
+      <input id="search" type="search" placeholder="Search ShopSphere" autocomplete="off" />
+      <button type="submit" aria-label="Search">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#0f1111" stroke-width="2.4" /><path d="M15.5 15.5 21 21" fill="none" stroke="#0f1111" stroke-width="2.4" stroke-linecap="round" /></svg>
+      </button>
+    </form>
+    <button id="account-button" type="button" class="top-button">Sign in</button>
+    <button id="cart-button" type="button" class="top-button cart-button" aria-controls="cart">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M2 3h3l2.6 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 7H6.2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /><circle cx="9.5" cy="19.5" r="1.6" fill="#fff" /><circle cx="17" cy="19.5" r="1.6" fill="#fff" /></svg>
+      <span id="cart-count" class="badge">0</span>
+      <span>Cart</span>
+    </button>
   </header>
-  <main>
-    <section id="products" class="grid" aria-live="polite"></section>
-    <div class="side">
-      <aside id="cart" hidden>
-        <h2>Your cart</h2>
-        <ul id="cart-items"></ul>
-        <button id="checkout" type="button">Checkout</button>
-        <p id="checkout-result" role="status"></p>
-      </aside>
-      <!-- Browsing and the cart need no account; placing an order does. -->
-      <aside id="account" hidden>
-        <h2>Your account</h2>
-        <form id="account-form">
-          <label for="email">E-mail</label>
-          <input id="email" type="email" autocomplete="username" required />
-          <label for="password">Password (at least 10 characters)</label>
-          <input id="password" type="password" autocomplete="current-password" minlength="10" required />
-          <label for="name">Name (new accounts only)</label>
-          <input id="name" type="text" autocomplete="name" />
-          <div class="actions">
-            <button type="submit">Sign in</button>
-            <button id="create-account" type="button" class="secondary">Create account</button>
-          </div>
-        </form>
-        <p id="account-result" role="status"></p>
-      </aside>
+  <nav id="categories" class="subnav" aria-label="Categories"></nav>
+
+  <main id="view" tabindex="-1"></main>
+
+  <button id="to-top" type="button" class="to-top">Back to top</button>
+  <footer>
+    <p><strong>ShopSphere</strong> is a demonstration shop. Orders are test orders: no real payment is taken and nothing is shipped.</p>
+    <p class="fine">build <span id="build"></span></p>
+  </footer>
+
+  <div id="backdrop" class="backdrop" hidden></div>
+
+  <aside id="cart" class="drawer" aria-label="Shopping cart" hidden>
+    <div class="panel-head">
+      <h2>Your cart</h2>
+      <button id="cart-close" type="button" class="close" aria-label="Close the cart">×</button>
     </div>
-  </main>
-  <footer>build <span id="build"></span></footer>
-  <script type="module" src="/assets/app.js"></script>
+    <div id="cart-items" class="drawer-body"></div>
+    <div class="drawer-foot">
+      <button id="checkout" type="button" class="btn btn-buy btn-wide">Proceed to checkout</button>
+      <p id="checkout-result" role="status"></p>
+      <button id="empty-cart" type="button" class="link">Empty the cart</button>
+    </div>
+  </aside>
+
+  <!-- Browsing and the cart need no account; placing an order does. -->
+  <aside id="account" class="modal" aria-label="Your account" hidden>
+    <div class="panel-head">
+      <h2>Your account</h2>
+      <button id="account-close" type="button" class="close" aria-label="Close the account form">×</button>
+    </div>
+    <form id="account-form">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" required />
+      <label for="password">Password (at least 10 characters)</label>
+      <input id="password" type="password" autocomplete="current-password" minlength="10" required />
+      <label for="name">Name (new accounts only)</label>
+      <input id="name" type="text" autocomplete="name" />
+      <div class="actions">
+        <button type="submit" class="btn btn-buy">Sign in</button>
+        <button id="create-account" type="button" class="btn btn-plain">Create account</button>
+      </div>
+    </form>
+    <p id="account-result" role="status"></p>
+  </aside>
+
+  <p id="toast" class="toast" role="status" hidden></p>
+  <script type="module" src="/assets/app.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>
