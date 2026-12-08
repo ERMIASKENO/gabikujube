@@ -112,9 +112,9 @@ in_range() {
 
 # admitted <address> <comma-separated ranges>
 admitted() {
-  local range ranges
-  IFS=, read -r -a ranges <<<"$2"
-  for range in "${ranges[@]}"; do
+  local range list
+  IFS=, read -r -a list <<<"$2"
+  for range in "${list[@]}"; do
     if in_range "$1" "${range}"; then
       return 0
     fi
