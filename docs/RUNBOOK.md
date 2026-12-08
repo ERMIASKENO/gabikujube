@@ -184,6 +184,9 @@ it the nodes could not reach their own API server.
   is started and checked all the same).
 * None of the ways back needs `kubectl`: the list is changed through Azure, so a changed
   address never locks you out for good.
+* `allow-my-address` asks a public service (`api.ipify.org`) which address this shell
+  has. On a network with more than one internet line the API may see another one: list
+  each line in Git (dev does), or name the address with `--address`.
 
 ## Secrets
 

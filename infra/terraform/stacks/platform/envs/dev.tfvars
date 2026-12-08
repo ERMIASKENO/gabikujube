@@ -34,7 +34,7 @@ aks = {
   private_cluster_enabled = false
 
   # Who may reach the Kubernetes API (kubectl, helm). Empty = any address.
-  # Listed: the two addresses that may also open the shop (public_ingress
+  # Listed: the addresses that may also open the shop (public_ingress
   # below). The address the cluster's own nodes come from is added by the
   # stack, so it is not repeated here. kubectl from any other address gets no
   # answer, Azure Cloud Shell included (a different address in every session:
@@ -42,7 +42,7 @@ aks = {
   # az, Terraform and the pipeline do not use this API and work as before.
   # Deploy component aks after a change; see "Who can reach the cluster API"
   # in docs/RUNBOOK.md.
-  api_authorized_ip_ranges = ["178.43.242.96/32", "78.11.122.50/32"]
+  api_authorized_ip_ranges = ["178.43.242.96/32", "78.11.122.50/32", "78.11.122.82/32"]
 
   # Gateway API CRDs managed by AKS: the shop is published through a
   # Gateway/HTTPRoute served by the Istio add-on (gitops/cluster-config).
