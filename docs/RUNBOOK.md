@@ -149,6 +149,7 @@ public_ingress = {
 | Limit the shop to your own address | `sources = ["203.0.113.7/32"]` (your public IPv4 address; several entries are allowed), merge, then Actions → `terraform-deploy` → `dev`, `apply`, components `network` (or `scripts/ops/tf.sh dev apply network`) |
 | Open it to everyone again | `sources = ["Internet"]`, merge, deploy `network` the same way |
 | Your address changed and the shop no longer opens | put the new address in `sources`, merge, deploy `network`; none of this needs the shop to be reachable |
+| The shop opens only some of the time, or not at all although your address is listed | the network you are on has more than one internet line, so the shop may see another address than a "what is my IP" page shows. Ask the gateway, which answers everyone on port 80: from that machine run `curl -s -o /dev/null http://<host>/whoami` six times (`curl.exe -s -o NUL ...` in Windows PowerShell), then `kubectl logs -n istio-ingress -l gateway.networking.k8s.io/gateway-name=shop-gateway --tail=500 \| grep whoami`. The `x_forwarded_for` values that do not start with `10.` are your address as the shop sees it (the others are cluster nodes that passed the request on). Put each of them in `sources`, merge, deploy `network` |
 | See what is in force | `az network nsg rule list --subscription <subscription id> -g rg-shopsphere-dev --nsg-name nsg-aks-nodes-shopsphere-dev -o table`: `allow-public-ingress` shows the admitted source |
 
 * It is a rule on the node subnet (`allow-public-ingress`), applied by Terraform within

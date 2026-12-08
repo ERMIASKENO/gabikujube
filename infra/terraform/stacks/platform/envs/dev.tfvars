@@ -137,6 +137,11 @@ ci_principal_id = ""
 # Who can open the shop is sources:
 #   sources = ["Internet"]          everyone
 #   sources = ["203.0.113.7/32"]    only that address (several are allowed)
+# A network with more than one internet line has more than one address, and a
+# "what is my IP" page shows only the one that request left through: list each
+# of them. 78.11.122.50 and 78.11.122.82 are the two lines of one network.
+# "Who can reach the dev shop" in docs/RUNBOOK.md tells how to ask the gateway
+# which address it sees.
 # Change the line, merge, then deploy the network component (terraform-deploy
 # workflow: dev, apply, network; or scripts/ops/tf.sh dev apply network). The
 # same way back opens the shop again. Nothing in the cluster changes.
@@ -144,7 +149,7 @@ ci_principal_id = ""
 # certificate keeps renewing. See "Who can reach the dev shop" in docs/RUNBOOK.md.
 public_ingress = {
   ports          = [80, 443]
-  sources        = ["178.43.242.96/32", "78.11.122.50/32"]
+  sources        = ["178.43.242.96/32", "78.11.122.50/32", "78.11.122.82/32"]
   internet_ports = [80]
 }
 
