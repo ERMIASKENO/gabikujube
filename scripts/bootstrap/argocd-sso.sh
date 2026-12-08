@@ -7,6 +7,9 @@
 # Run it signed in to the tenant the cluster belongs to, with the kubeconfig
 # of the cluster, BEFORE scripts/bootstrap/bootstrap-cluster.sh. Running it
 # again keeps the app registration and its secret; --rotate issues a new one.
+# It asks the cluster for an answer before it changes anything: a shell that
+# is not connected (a new Azure Cloud Shell session has no kubeconfig) or not
+# admitted to the API server stops there, with the app registration as it was.
 #
 # --redirect-uri is where Entra ID sends the browser back after the sign-in:
 # the address Argo CD is opened at, followed by /auth/callback. Give it once
@@ -51,7 +54,19 @@ for uri in "${REDIRECT_URIS[@]}"; do
 done
 
 tenant_id="$(az account show --query tenantId -o tsv)"
-log_info "tenant ${tenant_id}, cluster $(kubectl config current-context)"
+
+# The second half of this script writes to the cluster (namespace, Secret,
+# restart of Argo CD). Without this check a shell that cannot reach the
+# cluster replaced the redirect URIs in Entra ID and failed afterwards.
+context="$(kubectl config current-context 2>/dev/null || true)"
+[[ -n "${context}" ]] ||
+  die "this shell is not connected to a cluster (no kubectl context), nothing was changed. Connect it first (scripts/ops/aks-ops.sh credentials --env <env> [--subscription ID]) and run this again"
+if ! problem="$(kubectl get namespaces --request-timeout=20s -o name 2>&1 >/dev/null)"; then
+  log_error "the cluster does not answer (kubectl context: ${context})"
+  log_error "  ${problem%%$'\n'*}"
+  die "nothing was changed. No credentials: scripts/ops/aks-ops.sh credentials --env <env> [--subscription ID]. A timeout: this address is not admitted to the API server, see scripts/ops/aks-ops.sh allow-my-address. Then run this again"
+fi
+log_info "tenant ${tenant_id}, cluster ${context}"
 
 app_id="$(az ad app list --display-name "${APP_NAME}" --query '[0].appId' -o tsv)"
 if [[ -z "${app_id}" ]]; then
