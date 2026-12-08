@@ -48,6 +48,10 @@ EOF
 #           stuck    a pod stays pending
 #           old      a pod is listed as ready since before the start
 #           ended    a pod ended with an error, the others are ready
+#           leftover a pod of a ReplicaSet and a pod of a job ended with an
+#                    error, the others are ready
+# STUB_DELETE=refused  the cluster refuses to delete a pod
+#             gone     the pod is no longer one that ended with an error
 # STUB_GATEWAY=none  the gateway has no address    absent  no Gateway API
 echo "kubectl $*" >> "${STUB_LOG}"
 new="2099-01-01T00:00:00Z" old="2000-01-01T00:00:00Z"
@@ -67,14 +71,21 @@ case "$*" in
   "get nodes") echo "NAME STATUS" ;;
   "get pods -A -o jsonpath="*)
     n="$(count pods)"
-    order="shop/order-7dd7db67fb-c8qnx|Running|True|${new}"
+    order="shop/order-7dd7db67fb-c8qnx|Running|True|${new}|ReplicaSet"
     case "${STUB_PODS:-}" in
-      slow) (( n > 2 )) || order="shop/order-7dd7db67fb-c8qnx|Pending||" ;;
-      stuck) order="shop/order-7dd7db67fb-c8qnx|Pending||" ;;
-      old) order="shop/order-7dd7db67fb-c8qnx|Running|True|${old}" ;;
-      ended) order+=$'\n'"shop/cart-old|Failed|False|${old}" ;;
+      slow) (( n > 2 )) || order="shop/order-7dd7db67fb-c8qnx|Pending|||ReplicaSet" ;;
+      stuck) order="shop/order-7dd7db67fb-c8qnx|Pending|||ReplicaSet" ;;
+      old) order="shop/order-7dd7db67fb-c8qnx|Running|True|${old}|ReplicaSet" ;;
+      ended) order+=$'\n'"shop/cart-old|Failed|False|${old}|" ;;
+      leftover) order+=$'\n'"shop/order-7dd7db67fb-q64ss|Failed|False|${old}|ReplicaSet"$'\n'"shop/user-migrate-x2x4p|Failed|False|${old}|Job" ;;
     esac
-    printf '%s\n' "kube-system/coredns-1|Running|True|${new}" "shop/inventory-migrate-85xbh|Succeeded|False|${old}" "${order}" ;;
+    printf '%s\n' "kube-system/coredns-1|Running|True|${new}|ReplicaSet" "shop/inventory-migrate-85xbh|Succeeded|False|${old}|Job" "${order}" ;;
+  "delete pods --namespace "*)
+    case "${STUB_DELETE:-}" in
+      refused) echo "Error from server (Forbidden)" >&2; exit 1 ;;
+      gone) echo "No resources found" ;;
+      *) echo 'pod "order-7dd7db67fb-q64ss" deleted' ;;
+    esac ;;
   "get crd gateways.gateway.networking.k8s.io") [[ "${STUB_GATEWAY:-}" != absent ]] || exit 1 ;;
   "get gateways.gateway.networking.k8s.io -A -o jsonpath="*)
     if [[ "${STUB_GATEWAY:-}" == none ]]; then
@@ -328,6 +339,43 @@ refute_call() {
   STUB_PODS=ended pr resume --env dev
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"1 pod(s) ended with an error"* ]]
+}
+
+@test "resume removes the dead copy of a replaced pod, and only while it is one" {
+  given Stopped Stopped
+  STUB_PODS=leftover pr resume --env dev
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"removed shop/order-7dd7db67fb-q64ss"* ]]
+  grep -qxF -- 'kubectl delete pods --namespace shop --field-selector metadata.name=order-7dd7db67fb-q64ss,status.phase=Failed --wait=false' "${STUB_LOG}"
+  # one delete: the failed job is a result, the running pods are the shop
+  [ "$(grep -c '^kubectl delete' "${STUB_LOG}")" -eq 1 ]
+  [[ "${output}" == *"1 pod(s) ended with an error and belong to no ReplicaSet"* ]]
+  # after the pods are ready, not while they come up
+  [ "$(line_of 'kubectl delete pods')" -gt "$(line_of 'kubectl get pods -A')" ]
+  [[ "${output}" == *"resumed:"* ]]
+}
+
+@test "resume says so and goes on when a dead copy cannot be removed" {
+  given Stopped Stopped
+  STUB_PODS=leftover STUB_DELETE=refused pr resume --env dev
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"shop/order-7dd7db67fb-q64ss ended with an error, has been replaced and could not be removed"* ]]
+  [[ "${output}" != *"removed shop/"* ]]
+  [[ "${output}" == *"resumed:"* ]]
+
+  # the pod changed between the look and the delete: nothing is claimed
+  given Stopped Stopped
+  STUB_PODS=leftover STUB_DELETE=gone pr resume --env dev
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"shop/order-7dd7db67fb-q64ss was left alone"* ]]
+  [[ "${output}" != *"removed shop/"* ]]
+}
+
+@test "resume deletes nothing when no pod ended with an error" {
+  given Stopped Stopped
+  pr resume --env dev
+  [ "${status}" -eq 0 ]
+  refute_call 'kubectl delete'
 }
 
 @test "resume fails when a gateway got no address, and skips gateways where there are none" {

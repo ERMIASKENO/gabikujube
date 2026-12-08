@@ -12,7 +12,8 @@
 #   pause    stop the cluster, then PostgreSQL
 #   resume   start PostgreSQL, then the cluster, fetch a kubeconfig and wait
 #            until every node and every pod is ready and the gateways have
-#            their address
+#            their address; then remove the dead copies of pods that a stop
+#            and a start leave behind
 #
 # In the evening and the next morning, for an environment in another
 # subscription than the default of az:
@@ -288,24 +289,35 @@ nodes_ready() {
   (( count > 0 ))
 }
 
-# Fills WAITING with one line per pod that should run and is not ready yet,
-# and ENDED with the number of pods that ended with an error (they are left as
-# they are: nothing starts them again). Fails when pods are waiting, when
-# there is no pod at all or when the cluster does not answer.
-WAITING="" ENDED=0
+# Fills WAITING with one line per pod that should run and is not ready yet.
+# Pods that ended with an error are not waited for, nothing starts them again:
+#   LEFTOVER  those that belong to a ReplicaSet, one per line. They are dead
+#             copies: the ReplicaSet has started another pod in their place.
+#             A stop and a start of the cluster leave some behind.
+#   ENDED     the number of the others (a job, a pod started by hand). They
+#             may be a result somebody wants to read and are left alone.
+# Fails when pods are waiting, when there is no pod at all or when the cluster
+# does not answer.
+WAITING="" LEFTOVER="" ENDED=0
 pods_ready() {
-  local pod phase ready since lines seen=0
-  WAITING="" ENDED=0
-  if ! lines="$(kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{"|"}{.status.phase}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}{.status.conditions[?(@.type=="Ready")].lastTransitionTime}{"\n"}{end}' 2>/dev/null)"; then
+  local pod phase ready since owner lines seen=0
+  WAITING="" LEFTOVER="" ENDED=0
+  if ! lines="$(kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{"|"}{.status.phase}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}{.status.conditions[?(@.type=="Ready")].lastTransitionTime}{"|"}{.metadata.ownerReferences[*].kind}{"\n"}{end}' 2>/dev/null)"; then
     WAITING="  the cluster did not answer"
     return 1
   fi
-  while IFS='|' read -r pod phase ready since; do
+  while IFS='|' read -r pod phase ready since owner; do
     [[ -n "${pod}" ]] || continue
     seen=$(( seen + 1 ))
     case "${phase}" in
       Succeeded) continue ;;
-      Failed) ENDED=$(( ENDED + 1 )); continue ;;
+      Failed)
+        if [[ "${owner}" == "ReplicaSet" ]]; then
+          LEFTOVER+="${pod}"$'\n'
+        else
+          ENDED=$(( ENDED + 1 ))
+        fi
+        continue ;;
     esac
     if [[ "${ready}" != "True" ]]; then
       WAITING+="  ${pod}: ${phase}, not ready"$'\n'
@@ -318,6 +330,27 @@ pods_ready() {
     return 1
   fi
   [[ -z "${WAITING}" ]]
+}
+
+# Removes the pods of LEFTOVER. They reserve nothing, but they stay in every
+# list (and in every sum made from one) until somebody deletes them. The
+# delete names the pod and asks for one that ended with an error, so a pod
+# that changed since the last look is not touched (kubectl then deletes
+# nothing and says so). A delete that does not work is told and does not fail
+# the resume.
+remove_leftovers() {
+  local pod answer
+  while read -r pod; do
+    [[ -n "${pod}" ]] || continue
+    if ! answer="$(kubectl delete pods --namespace "${pod%%/*}" \
+      --field-selector "metadata.name=${pod#*/},status.phase=Failed" --wait=false 2>&1)"; then
+      log_warn "${pod} ended with an error, has been replaced and could not be removed: kubectl delete pod ${pod#*/} --namespace ${pod%%/*}"
+    elif [[ "${answer}" == *deleted* ]]; then
+      log_info "removed ${pod}: it ended with an error and its ReplicaSet runs another pod in its place"
+    else
+      log_info "${pod} was left alone: it is no longer a pod that ended with an error"
+    fi
+  done <<<"${LEFTOVER}"
 }
 
 # pods_ready for the wait, which says once a minute how many pods are left
@@ -379,8 +412,9 @@ check_workloads() {
     die "the cluster runs, the workloads are not all back. The reasons: scripts/ops/cluster-diagnose.sh"
   fi
   log_info "all pods are ready"
+  remove_leftovers
   (( ENDED == 0 )) ||
-    log_warn "${ENDED} pod(s) ended with an error and are left as they are: kubectl get pods -A --field-selector status.phase=Failed"
+    log_warn "${ENDED} pod(s) ended with an error and belong to no ReplicaSet (a job, a pod started by hand): they are left as they are: kubectl get pods -A --field-selector status.phase=Failed"
 
   wait_until 300 gateways_ready ||
     die "the pods are ready, but no address was given to:${NO_ADDRESS}. Nothing reaches the shop through it. The reasons: scripts/ops/cluster-diagnose.sh"
