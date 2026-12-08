@@ -25,6 +25,17 @@ patches:
         path: /spec/infrastructure/annotations
         value:
           service.beta.kubernetes.io/azure-dns-label-name: shopsphere-dev-056836ea
+      # dev has one public name, so Argo CD is published on it as well, under
+      # /argocd (gitops/bootstrap/argocd-values-dev.yaml). Its route lives in
+      # the argocd namespace, which the base does not admit (app namespaces
+      # only): here the listener names the two namespaces it takes routes from.
+      - op: replace
+        path: /spec/listeners/0/allowedRoutes/namespaces/selector
+        value:
+          matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: In
+              values: [shop, argocd]
       # Port 80 exists for the certificate check of Let's Encrypt only (see
       # letsencrypt-http01.yaml). Routes of the shop cannot attach to it: it
       # accepts routes from this namespace alone, and everything but the

@@ -258,7 +258,7 @@ dev has no DNS zone and no Front Door, so it differs from staging and prod:
 | Gateway address | public Azure load balancer, name `shopsphere-dev-056836ea.westeurope.cloudapp.azure.com` (DNS label annotation in `gitops/cluster-config/overlays/dev`) | internal load balancer behind Front Door (the `edge` component) |
 | Certificate | Let's Encrypt, proven over port 80 of the gateway (`ClusterIssuer` `letsencrypt-http01`, dev overlay); trusted for the name, not for the bare IP address. Fallback: `selfsigned` | Let's Encrypt through the public DNS zone |
 | Node subnet | `public_ingress = { ports = [80, 443] }` in `envs/dev.tfvars` adds the inbound rule `allow-public-ingress` (80 only for the certificate check of Let's Encrypt) | no inbound rule |
-| Argo CD | not published; `kubectl port-forward svc/argocd-server -n argocd 8080:443`, then `https://localhost:8080` | internal host name |
+| Argo CD | published through the shop gateway under `/argocd` of the same name (route and settings in `gitops/bootstrap/argocd-values-dev.yaml`), so it is reachable by whoever `public_ingress.sources` admits; fallback `kubectl port-forward svc/argocd-server -n argocd 8080:80`, then `http://localhost:8080/argocd` | internal host name |
 | Argo CD sign-in | Entra ID single sign-on; app registration and secret from `scripts/bootstrap/argocd-sso.sh`, administrators listed by object ID in `gitops/bootstrap/argocd-values-dev.yaml` | Entra ID single sign-on, values still to be filled in |
 
 To limit who can reach the dev shop, set `public_ingress.sources` in `envs/dev.tfvars`
