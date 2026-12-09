@@ -15,7 +15,7 @@ const view = () => element('view').innerHTML;
 
 test('the home page shows the catalogue, the categories and the cart of this browser', () => {
   assert.equal(sent('/api/products').length, 1);
-  assert.match(view(), /Ready for the outdoors/);
+  assert.match(view(), /Find your everyday favorites/);
   for (const p of PRODUCTS) assert.ok(view().includes(`href="#/p/${p.id}"`), p.id);
   assert.match(element('categories').innerHTML, /<a href="#\/c\/footwear">Footwear<\/a>/);
   assert.match(element('search-category').innerHTML, /<option value="bags">Bags<\/option>/);
@@ -130,7 +130,7 @@ test('an empty search box leads back home', async () => {
   element('search').value = '';
   await fire('search-form', 'submit');
   assert.equal(location.hash, '#/');
-  assert.match(view(), /Ready for the outdoors/);
+  assert.match(view(), /Find your everyday favorites/);
 });
 
 test('"Add to cart" on a card adds one and updates the cart from the answer', async () => {
@@ -233,5 +233,5 @@ test('a catalogue that does not answer offers "Try again", and that works', asyn
   backend.products = good;
   await go('#/');
   await press('view', { action: 'reload' });
-  assert.match(view(), /Ready for the outdoors/);
+  assert.match(view(), /Find your everyday favorites/);
 });

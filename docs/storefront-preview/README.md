@@ -1,8 +1,8 @@
 # ShopSphere storefront preview
 
-Review checkpoint only. These are AI-generated illustrations in a photographic style for a demo catalogue, not photographs of physical inventory. The headings group design assets; they are not new departments or products in the running shop.
+Historical design checkpoint from PR #62. For the implemented navigation, catalogue and dev acceptance checks, see [Storefront departments and catalogue](../STOREFRONT-CATALOG.md). These are AI-generated illustrations in a photographic style for a demo catalogue, not photographs of physical inventory. The headings group design assets; they are not new departments or products in the running shop.
 
-The live storefront review found Footwear, Apparel, Accessories and Bags. The product page and cart drawer opened. No order was placed. The proposed Women, Men and Children options and wider catalogue have not been implemented. No frontend, inventory, infrastructure or deployment files are changed.
+At the time of this preview, the live storefront review found Footwear, Apparel, Accessories and Bags. The product page and cart drawer opened. No order was placed. This preview did not implement the department navigation or change any running service.
 
 Each preview contains a JPEG and is self-contained. No outside image host is needed.
 

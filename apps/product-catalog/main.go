@@ -6,12 +6,14 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -23,22 +25,27 @@ import (
 var version = "dev"
 
 type Product struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Category    string `json:"category"`
-	PriceCents  int64  `json:"priceCents"`
-	Currency    string `json:"currency"`
-	ImageURL    string `json:"imageUrl"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Category    string   `json:"category"`
+	Departments []string `json:"departments"` // Storefront collections; [] denotes general merchandise.
+	PriceCents  int64    `json:"priceCents"`
+	Currency    string   `json:"currency"`
+	ImageURL    string   `json:"imageUrl"`
 }
 
-var catalog = []Product{
-	{"sku-1001", "Trail Running Shoes", "Lightweight shoes with grippy outsole", "footwear", 8999, "EUR", "/img/shoes.svg"},
-	{"sku-1002", "Merino Hoodie", "Warm, breathable, odour resistant", "apparel", 6999, "EUR", "/img/hoodie.svg"},
-	{"sku-1003", "Insulated Bottle 750ml", "Keeps drinks cold for 24h", "accessories", 2499, "EUR", "/img/bottle.svg"},
-	{"sku-1004", "Daypack 22L", "Water-resistant pack with laptop sleeve", "bags", 7499, "EUR", "/img/pack.svg"},
-	{"sku-1005", "Headlamp 400lm", "USB-C rechargeable headlamp", "accessories", 3999, "EUR", "/img/lamp.svg"},
-	{"sku-1006", "Rain Shell Jacket", "3-layer waterproof shell", "apparel", 14999, "EUR", "/img/jacket.svg"},
+//go:embed catalog.json
+var catalogJSON []byte
+
+var catalog = loadCatalog()
+
+func loadCatalog() []Product {
+	var products []Product
+	if err := json.Unmarshal(catalogJSON, &products); err != nil {
+		panic("invalid embedded catalog.json: " + err.Error())
+	}
+	return products
 }
 
 var (
@@ -71,10 +78,15 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func listProducts(w http.ResponseWriter, r *http.Request) {
-	category := r.URL.Query().Get("category")
-	q := strings.ToLower(r.URL.Query().Get("q"))
+	filters := r.URL.Query()
+	department := filters.Get("department")
+	category := filters.Get("category")
+	q := strings.ToLower(filters.Get("q"))
 	out := make([]Product, 0, len(catalog))
 	for _, p := range catalog {
+		if department != "" && !slices.Contains(p.Departments, department) {
+			continue
+		}
 		if category != "" && p.Category != category {
 			continue
 		}

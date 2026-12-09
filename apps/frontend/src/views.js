@@ -8,7 +8,7 @@
 //     nginx.conf refuses both. Looks belong in styles.css, clicks are handled
 //     in app.js through data-action.
 import {
-  SORTS, cartSummary, categoryLabel, countOf, imagePath, money, priceParts, routeHref,
+  DEPARTMENTS, SORTS, cartSummary, categoryLabel, countOf, departmentTitle, imagePath, money, priceParts, routeHref,
 } from './shop.js';
 
 /** Text that is safe inside an element and inside a quoted attribute. */
@@ -38,20 +38,20 @@ export function html(strings, ...values) {
   return new Markup(text);
 }
 
-const productHref = (p) => routeHref({ view: 'product', id: p.id });
-const categoryHref = (id) => routeHref({ view: 'category', category: id });
+const categoryHref = (category, from) => routeHref(from?.view === 'department' ? { ...from, category } : { view: 'category', category });
 
 export function priceView(cents, currency = 'EUR') {
   const { symbol, whole, fraction } = priceParts(cents, currency);
   return html`<p class="price"><span class="visually-hidden">${money(cents, currency)}</span><span aria-hidden="true"><span class="price-symbol">${symbol}</span><span class="price-whole">${whole}</span><span class="price-fraction">${fraction}</span></span></p>`;
 }
 
-export function productCard(p) {
+export function productCard(p, from) {
+  const href = routeHref({ view: 'product', id: p.id, from });
   return html`<article class="card">
-  <a class="card-media" href="${productHref(p)}" tabindex="-1" aria-hidden="true"><img src="${imagePath(p)}" alt="" width="400" height="300" loading="lazy" decoding="async" /></a>
+  <a class="card-media" href="${href}" tabindex="-1" aria-hidden="true"><img src="${imagePath(p)}" alt="" width="400" height="300" loading="lazy" decoding="async" /></a>
   <div class="card-body">
-    <a class="chip" href="${categoryHref(p.category)}">${categoryLabel(p.category)}</a>
-    <h3><a href="${productHref(p)}">${p.name}</a></h3>
+    <a class="chip" href="${categoryHref(p.category, from)}">${categoryLabel(p.category)}</a>
+    <h3><a href="${href}">${p.name}</a></h3>
     <p class="desc">${p.description}</p>
     ${priceView(p.priceCents, p.currency)}
     <button type="button" class="btn btn-buy" data-action="add" data-id="${p.id}">Add to cart</button>
@@ -63,27 +63,32 @@ export function shelf(title, products, id = '') {
   if (products.length === 0) return html``;
   return html`<section class="shelf"${id ? html` id="${id}"` : ''}>
   <h2>${title}</h2>
-  <div class="grid">${products.map(productCard)}</div>
+  <div class="grid">${products.map((p) => productCard(p))}</div>
 </section>`;
 }
 
-/** The links under the search bar. `active` is the category on show, '' for none. */
-export function categoryNav(categories, active = '') {
+export function departmentNav(active) {
+  return html`${Object.entries(DEPARTMENTS).map(([department, label]) => html`<a href="${routeHref({ view: 'department', department })}"${department === active ? html` aria-current="location"` : ''}>${label}</a>`)}`;
+}
+
+/** A category choice in a department keeps its search and sort. All products always leaves the department. */
+export function categoryNav(categories, active = '', from) {
   const link = (href, label, current) => html`<a href="${href}"${current ? html` aria-current="page"` : ''}>${label}</a>`;
-  return html`${link(routeHref({ view: 'search' }), 'All products', false)}${categories.map((c) => link(categoryHref(c.id), c.label, c.id === active))}`;
+  const allCategories = from?.view === 'department' && categories.length > 0 ? link(categoryHref('', from), 'All categories', !active) : '';
+  return html`${link(routeHref({ view: 'search' }), 'All products', false)}${allCategories}${categories.map((c) => link(categoryHref(c.id, from), c.label, c.id === active))}`;
 }
 
 /** The choices of the category box in the search bar. */
 export function categoryOptions(categories, selected = '') {
   const option = (value, label) => html`<option value="${value}"${value === selected ? html` selected` : ''}>${label}</option>`;
-  return html`${option('', 'All')}${categories.map((c) => option(c.id, c.label))}`;
+  return html`${option('', 'All')}${categories.map((c) => option(c.id, c.label))}${selected && !categories.some((c) => c.id === selected) ? option(selected, categoryLabel(selected)) : ''}`;
 }
 
 export function homeView({ products, categories }) {
   return html`<section class="hero">
   <div class="hero-text">
-    <h1>Ready for the outdoors</h1>
-    <p>Shoes, layers and essentials for your next trip.</p>
+    <h1>Find your everyday favorites</h1>
+    <p>Explore shoes, clothing and essentials for work, play and weekends away.</p>
     <a class="btn btn-buy" href="${routeHref({ view: 'search' })}">Shop all products</a>
   </div>
   <img class="hero-art" src="/img/hero.svg" alt="" width="640" height="320" />
@@ -111,7 +116,8 @@ function sortBox(sort) {
 export function resultsView({ route, products, categories }) {
   const inCategory = route.category ? categoryLabel(route.category) : '';
   let title = 'All products';
-  if (route.view === 'category') title = inCategory;
+  if (route.view === 'department') title = departmentTitle(route);
+  else if (route.view === 'category') title = inCategory;
   else if (route.q) title = `Results for “${route.q}”`;
   else if (inCategory) title = inCategory;
   const scope = route.view === 'search' && route.q && inCategory ? ` in ${inCategory}` : '';
@@ -123,23 +129,24 @@ export function resultsView({ route, products, categories }) {
   </div>
   ${products.length > 1 ? sortBox(route.sort) : ''}
 </div>`;
-  if (products.length > 0) return html`${head}<div class="grid">${products.map(productCard)}</div>`;
+  if (products.length > 0) return html`${head}<div class="grid">${products.map((p) => productCard(p, route))}</div>`;
   return html`${head}<div class="empty">
   <h2>${route.q ? `No products match “${route.q}”${scope}` : 'No products here yet'}</h2>
-  <p>${route.q ? 'Check the spelling, try fewer words, or pick a category:' : 'Pick another category:'}</p>
-  <p class="empty-links">${categoryNav(categories)}</p>
+  <p>${route.q ? 'Try fewer words, choose another category, or browse all products.' : 'Browse all products or choose another department.'}</p>
+  <p class="empty-links">${categoryNav(categories, route.category, route)}</p>
 </div>`;
 }
 
 const QUANTITIES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-export function productView(p) {
-  return html`<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a><span aria-hidden="true">›</span><a href="${categoryHref(p.category)}">${categoryLabel(p.category)}</a><span aria-hidden="true">›</span><span>${p.name}</span></nav>
+export function productView(p, from) {
+  const back = from ? html`<a href="${routeHref(from)}">Back to results</a>` : html`<a href="${categoryHref(p.category)}">${categoryLabel(p.category)}</a>`;
+  return html`<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Home</a><span aria-hidden="true">›</span>${back}<span aria-hidden="true">›</span><span>${p.name}</span></nav>
 <article class="product">
   <div class="product-media"><img src="${imagePath(p)}" alt="${p.name}" width="800" height="600" decoding="async" /></div>
   <div class="product-info">
     <h1>${p.name}</h1>
-    <a class="chip" href="${categoryHref(p.category)}">${categoryLabel(p.category)}</a>
+    <a class="chip" href="${categoryHref(p.category, from)}">${categoryLabel(p.category)}</a>
     ${priceView(p.priceCents, p.currency)}
     <h2>About this item</h2>
     <p class="desc">${p.description}</p>

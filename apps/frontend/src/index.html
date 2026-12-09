@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="ShopSphere: outdoor shoes, clothing and essentials." />
+  <meta name="description" content="Shop ShopSphere for shoes, clothing and everyday essentials." />
   <title>ShopSphere</title>
   <link rel="icon" type="image/svg+xml" href="/img/favicon.svg" />
   <!-- ?v= makes a browser fetch the files of a new release instead of the ones it kept -->
@@ -16,7 +16,7 @@
     <form id="search-form" class="search" role="search">
       <label class="visually-hidden" for="search-category">Search in</label>
       <select id="search-category"><option value="">All</option></select>
-      <label class="visually-hidden" for="search">Search products</label>
+      <label id="search-label" class="visually-hidden" for="search">Search products</label>
       <input id="search" type="search" placeholder="Search ShopSphere" autocomplete="off" />
       <button type="submit" aria-label="Search">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#0f1111" stroke-width="2.4" /><path d="M15.5 15.5 21 21" fill="none" stroke="#0f1111" stroke-width="2.4" stroke-linecap="round" /></svg>
@@ -29,6 +29,7 @@
       <span>Cart</span>
     </button>
   </header>
+  <nav id="departments" class="subnav departments" aria-label="Shop by department"></nav>
   <nav id="categories" class="subnav" aria-label="Categories"></nav>
 
   <main id="view" tabindex="-1"></main>

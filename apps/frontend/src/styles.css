@@ -65,6 +65,9 @@ button, input, select { font: inherit; }
 .subnav a { padding: .3rem .6rem; border: 1px solid transparent; border-radius: 4px; color: #fff; text-decoration: none; font-size: .9rem; }
 .subnav a:hover { border-color: #fff; color: #fff; }
 .subnav a[aria-current="page"] { font-weight: 700; border-bottom-color: var(--accent); }
+.departments { align-items: center; background: var(--navy); }
+.departments a { font-size: 1rem; font-weight: 600; }
+.departments a[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
 
 /* ------------------------------------------------------------------ page */
 main { display: flex; flex-direction: column; gap: 1.5rem; max-width: 84rem; min-height: 60vh; margin: 0 auto; padding: 1.25rem; }
