@@ -22,6 +22,12 @@ test('an address the shop never wrote shows "not found", not an error', () => {
   for (const hash of ['#/nowhere', '#/p', '#/p/', '#/p/a/b', '#/c', '#/search/extra', '#/p/%E0%A4%A', '#view']) {
     assert.deepEqual(parseRoute(hash), { view: 'notFound' }, hash);
   }
+  for (const hash of ['#/d', '#/d/unknown', '#/d/constructor', '#/d/women/extra']) {
+    assert.deepEqual(parseRoute(hash), { view: 'notFound' });
+  }
+  for (const from of ['https://outside.example', '/p/other', '/d/unknown']) {
+    assert.deepEqual(parseRoute(`#/p/sku-1?from=${encodeURIComponent(from)}`), { view: 'product', id: 'sku-1' });
+  }
   assert.equal(parseRoute('#/c/footwear?sort=constructor').sort, 'featured');
   assert.equal(parseRoute('#/c/footwear?sort=cheapest').sort, 'featured');
 });
@@ -30,6 +36,11 @@ test('every route has an address that leads back to it', () => {
   const routes = [
     { view: 'home' },
     { view: 'product', id: 'sku 1/2' },
+    { view: 'department', department: 'children', q: '', category: '', sort: 'featured' },
+    { view: 'department', department: 'men', q: 'a & b + c', category: 'casual-shoes', sort: 'name' },
+    { view: 'product', id: 'sku-1', from: { view: 'department', department: 'women', q: 'a & b + c', category: 'bags', sort: 'name' } },
+    { view: 'product', id: 'sku-1', from: { view: 'search', q: 'bags?', category: 'bags', sort: 'name' } },
+    { view: 'product', id: 'sku-1', from: { view: 'category', category: 'bags', sort: 'name' } },
     { view: 'category', category: 'home & office', sort: 'featured' },
     { view: 'category', category: 'bags', sort: 'price-desc' },
     { view: 'search', q: 'rain & shine?', category: '', sort: 'featured' },

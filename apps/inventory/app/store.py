@@ -17,6 +17,39 @@ SEED = {
     "sku-1004": 15,
     "sku-1005": 60,
     "sku-1006": 8,
+    "sku-1007": 46,  # Canvas sneakers
+    "sku-1008": 28,  # White leather sneakers
+    "sku-1009": 19,  # Suede ankle boots
+    "sku-1010": 35,  # Kids strap sneakers
+    "sku-1011": 22,  # Summer midi dress
+    "sku-1012": 31,  # Denim jacket
+    "sku-1013": 42,  # Oxford shirt
+    "sku-1014": 36,  # Slim chinos
+    "sku-1015": 64,  # Kids striped T-shirt
+    "sku-1016": 17,  # Kids puffer jacket
+    "sku-1017": 14,  # Leather tote bag
+    "sku-1018": 32,  # Kids school backpack
+    "sku-1019": 47,  # Wool scarf
+    "sku-1020": 18,  # Wrist watch
+    "sku-1021": 13,  # Canvas print
+    "sku-1022": 11,  # Ceramic vase
+    "sku-1023": 55,  # Sketchbook set
+    "sku-1024": 40,  # Watercolour set
+    "sku-1025": 52,  # Day cream
+    "sku-1026": 20,  # Eau de parfum
+    "sku-1027": 33,  # Lipstick trio
+    "sku-1028": 29,  # Beard care kit
+    "sku-1029": 37,  # Bluetooth speaker
+    "sku-1030": 26,  # Wireless headphones
+    "sku-1031": 16,  # Smartphone
+    "sku-1032": 9,  # Laptop
+    "sku-1033": 27,  # Electric kettle
+    "sku-1034": 10,  # Espresso machine
+    "sku-1035": 21,  # Air fryer
+    "sku-1036": 12,  # Robot vacuum
+    "sku-1037": 48,  # Teddy bear
+    "sku-1038": 45,  # Building blocks
+    "sku-1039": 15,  # Balance bike
 }
 
 

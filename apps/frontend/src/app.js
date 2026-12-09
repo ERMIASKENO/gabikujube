@@ -7,11 +7,11 @@
 // shop.js, the sign-in rules are in account.js.
 import { accountMessage, checkoutMessage, liveSession, needsSignIn, orderHeaders, sessionFromLogin } from './account.js';
 import {
-  PLACEHOLDER, cartLines, cartSummary, categoriesOf, money, pageTitle, parseRoute, productsPath, rememberViewed,
+  DEPARTMENTS, PLACEHOLDER, cartLines, cartSummary, categoriesOf, inDepartment, money, pageTitle, parseRoute, productsPath, rememberViewed,
   routeHref, sortProducts, viewedFrom,
 } from './shop.js';
 import {
-  cartView, categoryNav, categoryOptions, errorView, homeView, loadingView, notFoundView, productView, resultsView, shelf,
+  cartView, categoryNav, categoryOptions, departmentNav, errorView, homeView, loadingView, notFoundView, productView, resultsView, shelf,
 } from './views.js';
 
 // The cart belongs to this browser, signed in or not.
@@ -67,18 +67,25 @@ const viewed = () => viewedFrom(localStorage.getItem('viewed'));
 
 let turn = 0; // the latest address wins: a slow answer for an earlier one is dropped
 let shownPage = '';
+let typedHash; // an address written by the input itself must not move its caret
 
 async function showRoute() {
   const route = parseRoute(window.location.hash);
   const mine = ++turn;
   const current = () => mine === turn;
 
-  show('categories', categoryNav(shop.categories, route.view === 'category' ? route.category : ''));
-  show('search-category', categoryOptions(shop.categories, route.category ?? ''));
-  if (document.activeElement !== $('search')) $('search').value = route.view === 'search' ? route.q : '';
+  const scope = route.from ?? route;
+  const categories = scope.department ? categoriesOf(inDepartment(shop.products, scope.department)) : shop.categories;
+  show('departments', departmentNav(scope.department));
+  show('categories', categoryNav(categories, scope.category, scope));
+  show('search-category', categoryOptions(categories, scope.category));
+  $('search').placeholder = scope.department ? `Search in ${DEPARTMENTS[scope.department]}` : 'Search ShopSphere';
+  $('search-label').textContent = scope.department ? `Search products in ${DEPARTMENTS[scope.department]}` : 'Search products';
+  if (typedHash !== window.location.hash || document.activeElement !== $('search')) $('search').value = scope.q ?? '';
+  typedHash = undefined;
 
   // a new page starts at its top; typing in the search box stays where it is
-  const page = `${route.view}/${route.id ?? route.category ?? ''}`;
+  const page = `${route.view}/${scope.department ?? ''}/${route.id ?? route.category ?? ''}`;
   if (page !== shownPage) window.scrollTo(0, 0);
   shownPage = page;
 
@@ -92,15 +99,18 @@ async function showRoute() {
         const picks = await related(history[0].id);
         if (current()) show('for-you', shelf(`Because you viewed ${history[0].name}`, picks));
       }
-    } else if (route.view === 'category' || route.view === 'search') {
+    } else if (route.view === 'category' || route.view === 'search' || route.view === 'department') {
       document.title = pageTitle(route);
+      if (route.department) show('view', loadingView());
       const products = await api(productsPath(route));
-      if (current()) show('view', resultsView({ route, products: sortProducts(products, route.sort), categories: shop.categories }));
+      if (!current()) return;
+      const matches = route.department ? inDepartment(products, route.department) : products;
+      show('view', resultsView({ route, products: sortProducts(matches, route.sort), categories }));
     } else if (route.view === 'product') {
       const product = shop.byId.get(route.id) ?? await api(`/api/products/${encodeURIComponent(route.id)}`);
       if (!current()) return;
       document.title = pageTitle(route, product);
-      show('view', productView(product));
+      show('view', productView(product, route.from));
       localStorage.setItem('viewed', JSON.stringify(rememberViewed(viewed(), product.id)));
       const picks = await related(product.id);
       if (current()) show('related', shelf('You may also like', picks));
@@ -131,11 +141,15 @@ function navigate(route, { replace = false } = {}) {
 function search({ typing = false } = {}) {
   const q = $('search').value.trim();
   const category = $('search-category').value;
+  const current = parseRoute(window.location.hash);
+  const scope = current.from ?? current;
   let route = { view: 'home' };
-  if (q) route = { view: 'search', q, category };
+  if (scope.department) route = { ...scope, q, category };
+  else if (q) route = { view: 'search', q, category };
   else if (category) route = { view: 'category', category };
-  // every letter typed must not become a step of the Back button
-  navigate(route, { replace: typing && parseRoute(window.location.hash).view === 'search' });
+  if (typing) typedHash = routeHref(route);
+  // Entering a search adds a Back step; further keystrokes replace that step.
+  navigate(route, { replace: typing && (current.view === 'search' || (current.view === 'department' && !!current.q)) });
 }
 
 async function start() {
@@ -326,7 +340,7 @@ function onAction(e) {
 function onChange(e) {
   if (e.target.dataset?.action !== 'sort') return;
   const route = parseRoute(window.location.hash);
-  if (route.view === 'category' || route.view === 'search') navigate({ ...route, sort: e.target.value });
+  if (route.view === 'category' || route.view === 'search' || route.view === 'department') navigate({ ...route, sort: e.target.value });
 }
 
 let typing;
@@ -365,7 +379,7 @@ document.addEventListener('error', (e) => {
     img.src = PLACEHOLDER;
   }
 }, true);
-window.addEventListener('hashchange', showRoute);
+window.addEventListener('hashchange', () => { clearTimeout(typing); return showRoute(); });
 $('build').textContent = __APP_VERSION__; // eslint-disable-line no-undef
 
 renderAccount();

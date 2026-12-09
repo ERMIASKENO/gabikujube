@@ -1,0 +1,440 @@
+[
+  {
+    "id": "sku-1001",
+    "name": "Trail Running Shoes",
+    "description": "Lightweight shoes with grippy outsole",
+    "category": "footwear",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 8999,
+    "currency": "EUR",
+    "imageUrl": "/img/shoes.svg"
+  },
+  {
+    "id": "sku-1002",
+    "name": "Merino Hoodie",
+    "description": "Warm, breathable, odour resistant",
+    "category": "apparel",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 6999,
+    "currency": "EUR",
+    "imageUrl": "/img/hoodie.svg"
+  },
+  {
+    "id": "sku-1003",
+    "name": "Insulated Bottle 750ml",
+    "description": "Keeps drinks cold for 24h",
+    "category": "accessories",
+    "departments": [],
+    "priceCents": 2499,
+    "currency": "EUR",
+    "imageUrl": "/img/bottle.svg"
+  },
+  {
+    "id": "sku-1004",
+    "name": "Daypack 22L",
+    "description": "Water-resistant pack with laptop sleeve",
+    "category": "bags",
+    "departments": [],
+    "priceCents": 7499,
+    "currency": "EUR",
+    "imageUrl": "/img/pack.svg"
+  },
+  {
+    "id": "sku-1005",
+    "name": "Headlamp 400lm",
+    "description": "USB-C rechargeable headlamp",
+    "category": "accessories",
+    "departments": [],
+    "priceCents": 3999,
+    "currency": "EUR",
+    "imageUrl": "/img/lamp.svg"
+  },
+  {
+    "id": "sku-1006",
+    "name": "Rain Shell Jacket",
+    "description": "3-layer waterproof shell",
+    "category": "apparel",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 14999,
+    "currency": "EUR",
+    "imageUrl": "/img/jacket.svg"
+  },
+  {
+    "id": "sku-1007",
+    "name": "Pier Canvas Sneakers",
+    "description": "Low-top lace-ups with a vulcanised rubber sole and a cotton canvas upper.",
+    "category": "casual-shoes",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 5490,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/canvas-sneakers.jpg"
+  },
+  {
+    "id": "sku-1008",
+    "name": "Court White Leather Sneakers",
+    "description": "Smooth white leather uppers, tonal laces and a cushioned heel.",
+    "category": "casual-shoes",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 8900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/white-leather-sneakers.jpg"
+  },
+  {
+    "id": "sku-1009",
+    "name": "Sienna Suede Ankle Boots",
+    "description": "Soft suede boots with a low stacked heel and a side zip.",
+    "category": "casual-shoes",
+    "departments": [
+      "women"
+    ],
+    "priceCents": 11900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/suede-ankle-boots.jpg"
+  },
+  {
+    "id": "sku-1010",
+    "name": "Hopscotch Kids Strap Sneakers",
+    "description": "Two adjustable straps and flexible rubber soles for everyday play.",
+    "category": "casual-shoes",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 3490,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/kids-strap-sneakers.jpg"
+  },
+  {
+    "id": "sku-1011",
+    "name": "Solstice Summer Midi Dress",
+    "description": "A sleeveless cotton dress with a gathered waist and side pockets.",
+    "category": "casual-clothing",
+    "departments": [
+      "women"
+    ],
+    "priceCents": 6590,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/summer-midi-dress.jpg"
+  },
+  {
+    "id": "sku-1012",
+    "name": "Rivet Denim Jacket",
+    "description": "Indigo denim with contrast stitching, metal buttons and chest pockets.",
+    "category": "casual-clothing",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 8490,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/denim-jacket.jpg"
+  },
+  {
+    "id": "sku-1013",
+    "name": "Port Oxford Shirt",
+    "description": "Soft cotton Oxford weave with a button-down collar and curved hem.",
+    "category": "casual-clothing",
+    "departments": [
+      "men"
+    ],
+    "priceCents": 4990,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/oxford-shirt.jpg"
+  },
+  {
+    "id": "sku-1014",
+    "name": "Alder Slim Chinos",
+    "description": "Tapered cotton twill trousers with a little stretch and angled pockets.",
+    "category": "casual-clothing",
+    "departments": [
+      "men"
+    ],
+    "priceCents": 5900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/slim-chinos.jpg"
+  },
+  {
+    "id": "sku-1015",
+    "name": "Boardwalk Kids Striped T-Shirt",
+    "description": "A short-sleeve crewneck in striped cotton jersey.",
+    "category": "casual-clothing",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 1690,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/kids-striped-t-shirt.jpg"
+  },
+  {
+    "id": "sku-1016",
+    "name": "Snowcap Kids Puffer Jacket",
+    "description": "Quilted insulated jacket with a hood and elastic cuffs.",
+    "category": "casual-clothing",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 5495,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/kids-puffer-jacket.jpg"
+  },
+  {
+    "id": "sku-1017",
+    "name": "Arc Leather Tote Bag",
+    "description": "Roomy leather shoulder bag with an interior zip pocket and flat base.",
+    "category": "bags",
+    "departments": [
+      "women"
+    ],
+    "priceCents": 11990,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/leather-tote-bag.jpg"
+  },
+  {
+    "id": "sku-1018",
+    "name": "Fieldtrip Kids School Backpack",
+    "description": "A compact school bag with padded straps, a name tag and bottle pockets.",
+    "category": "bags",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 3290,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/kids-school-backpack.jpg"
+  },
+  {
+    "id": "sku-1019",
+    "name": "Fjord Wool Scarf",
+    "description": "A brushed wool scarf with fringed ends for an extra layer of warmth.",
+    "category": "accessories",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 3790,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/wool-scarf.jpg"
+  },
+  {
+    "id": "sku-1020",
+    "name": "Transit Wrist Watch",
+    "description": "An analogue quartz watch with minute markers and a woven strap.",
+    "category": "accessories",
+    "departments": [
+      "women",
+      "men"
+    ],
+    "priceCents": 9900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/wrist-watch.jpg"
+  },
+  {
+    "id": "sku-1021",
+    "name": "Coastline Canvas Print",
+    "description": "An abstract seascape printed on stretched canvas, ready to hang.",
+    "category": "art",
+    "departments": [],
+    "priceCents": 3650,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/canvas-print.jpg"
+  },
+  {
+    "id": "sku-1022",
+    "name": "Contour Ceramic Vase",
+    "description": "A glazed stoneware vessel with a narrow neck for a single stem.",
+    "category": "art",
+    "departments": [],
+    "priceCents": 4450,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/ceramic-vase.jpg"
+  },
+  {
+    "id": "sku-1023",
+    "name": "Studio Sketchbook Set",
+    "description": "Three softcover drawing books with heavyweight blank pages.",
+    "category": "art",
+    "departments": [],
+    "priceCents": 1450,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/sketchbook-set.jpg"
+  },
+  {
+    "id": "sku-1024",
+    "name": "Pigment Watercolour Set",
+    "description": "Twelve watercolour pans, a travel brush and a mixing tray in a tin.",
+    "category": "art",
+    "departments": [],
+    "priceCents": 2450,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/watercolour-set.jpg"
+  },
+  {
+    "id": "sku-1025",
+    "name": "Oat Day Cream",
+    "description": "A lightweight unscented face moisturiser in a 50 ml jar.",
+    "category": "beauty",
+    "departments": [],
+    "priceCents": 2190,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/day-cream.jpg"
+  },
+  {
+    "id": "sku-1026",
+    "name": "Orchard Eau de Parfum",
+    "description": "A 50 ml spray fragrance with pear, neroli and cedar notes.",
+    "category": "beauty",
+    "departments": [],
+    "priceCents": 5790,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/eau-de-parfum.jpg"
+  },
+  {
+    "id": "sku-1027",
+    "name": "Petal Lipstick Trio",
+    "description": "Three satin-finish lip colours in rose, berry and terracotta.",
+    "category": "beauty",
+    "departments": [],
+    "priceCents": 2790,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/lipstick-trio.jpg"
+  },
+  {
+    "id": "sku-1028",
+    "name": "Grove Beard Care Kit",
+    "description": "A grooming set with conditioning beard oil, a balm and a wooden comb.",
+    "category": "beauty",
+    "departments": [],
+    "priceCents": 3150,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/beard-care-kit.jpg"
+  },
+  {
+    "id": "sku-1029",
+    "name": "Pebble Bluetooth Speaker",
+    "description": "A pocket-size wireless speaker with a carrying loop and USB-C charging.",
+    "category": "electronics",
+    "departments": [],
+    "priceCents": 4950,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/bluetooth-speaker.jpg"
+  },
+  {
+    "id": "sku-1030",
+    "name": "Echo Wireless Headphones",
+    "description": "Over-ear headphones with padded ear cups and fold-flat hinges.",
+    "category": "electronics",
+    "departments": [],
+    "priceCents": 10900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/wireless-headphones.jpg"
+  },
+  {
+    "id": "sku-1031",
+    "name": "Lumen Smartphone",
+    "description": "An unlocked 128 GB phone with a dual camera and OLED display.",
+    "category": "electronics",
+    "departments": [],
+    "priceCents": 42900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/smartphone.jpg"
+  },
+  {
+    "id": "sku-1032",
+    "name": "Relay 14 Laptop",
+    "description": "A 14-inch notebook computer with 16 GB of memory and a 512 GB SSD.",
+    "category": "electronics",
+    "departments": [],
+    "priceCents": 79900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/laptop.jpg"
+  },
+  {
+    "id": "sku-1033",
+    "name": "Steamline Electric Kettle",
+    "description": "A 1.7 litre cordless kettle with a water window and lift-off base.",
+    "category": "home-appliances",
+    "departments": [],
+    "priceCents": 4500,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/electric-kettle.jpg"
+  },
+  {
+    "id": "sku-1034",
+    "name": "Barista Espresso Machine",
+    "description": "A countertop coffee maker with a steam wand and removable drip tray.",
+    "category": "home-appliances",
+    "departments": [],
+    "priceCents": 22900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/espresso-machine.jpg"
+  },
+  {
+    "id": "sku-1035",
+    "name": "Crisp Basket Air Fryer",
+    "description": "A compact convection cooker with a pull-out basket and timer.",
+    "category": "home-appliances",
+    "departments": [],
+    "priceCents": 12900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/air-fryer.jpg"
+  },
+  {
+    "id": "sku-1036",
+    "name": "Orbit Robot Vacuum",
+    "description": "A low-profile floor cleaner with a charging dock and washable filter.",
+    "category": "home-appliances",
+    "departments": [],
+    "priceCents": 28900,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/robot-vacuum.jpg"
+  },
+  {
+    "id": "sku-1037",
+    "name": "Bramble Teddy Bear",
+    "description": "A soft plush bear with embroidered features and floppy paws.",
+    "category": "toys",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 2350,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/teddy-bear.jpg"
+  },
+  {
+    "id": "sku-1038",
+    "name": "Town Square Building Blocks",
+    "description": "A set of sixty colourful wooden shapes for stacking towers and bridges.",
+    "category": "toys",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 2850,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/building-blocks.jpg"
+  },
+  {
+    "id": "sku-1039",
+    "name": "Sprout Balance Bike",
+    "description": "A pedal-free starter bicycle with an adjustable saddle and rubber grips.",
+    "category": "toys",
+    "departments": [
+      "children"
+    ],
+    "priceCents": 9450,
+    "currency": "EUR",
+    "imageUrl": "/img/catalog/balance-bike.jpg"
+  }
+]
