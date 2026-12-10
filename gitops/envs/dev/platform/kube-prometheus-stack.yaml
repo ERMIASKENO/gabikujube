@@ -1,4 +1,30 @@
-# dev: one replica of everything, no paging, no Entra ID sign-in for Grafana.
+# Dev stays single-replica and silent unless paging is explicitly enabled.
+# Evaluated by the existing Prometheus; never install an agent per check.
+additionalPrometheusRulesMap:
+  dev-readiness:
+    groups:
+      - name: shopsphere.dev.readiness
+        rules:
+          # These are Argo Rollout -> ReplicaSet pods, not Deployments.
+          # `or vector(0)` also detects a deleted workload or missing series.
+          - alert: DevFrontendUnavailable
+            expr: (max(kube_pod_status_ready{namespace="shop",pod=~"frontend-[a-z0-9]+-[a-z0-9]+",condition="true"}) or vector(0)) < 1
+            for: 10m
+            labels: { severity: page, environment: dev, service: frontend }
+            annotations:
+              summary: No Ready frontend pod reported for 10m; check rollout and kube-state-metrics.
+          - alert: DevCatalogueUnavailable
+            expr: (max(kube_pod_status_ready{namespace="shop",pod=~"product-catalog-[a-z0-9]+-[a-z0-9]+",condition="true"}) or vector(0)) < 1
+            for: 10m
+            labels: { severity: page, environment: dev, service: product-catalog }
+            annotations:
+              summary: No Ready catalogue pod reported for 10m; check rollout and kube-state-metrics.
+          - alert: DevGatewayCertificateAtRisk
+            expr: (max(certmanager_certificate_expiration_timestamp_seconds{namespace="istio-ingress",name="shop-tls"}) or vector(0)) - time() < 7 * 86400
+            for: 15m
+            labels: { severity: page, environment: dev, service: shop-gateway }
+            annotations:
+              summary: Dev ingress certificate expires in less than seven days or cert-manager metrics are absent.
 prometheus:
   prometheusSpec:
     replicas: 1

@@ -1,0 +1,20 @@
+# Inert: the platform ApplicationSet does NOT load this path. After the
+# monitoring/pagerduty Secret exists, merge this fragment into the ACTIVE dev
+# kube-prometheus-stack values in a reviewed PR. See docs/DEV-READINESS.md.
+alertmanager:
+  alertmanagerSpec:
+    secrets: [pagerduty]
+  config:
+    route:
+      receiver: "null"
+      routes:
+        - matchers: ['environment="dev"', 'severity="page"']
+          receiver: dev-pagerduty
+          group_wait: 30s
+          repeat_interval: 4h
+    receivers:
+      - name: "null"
+      - name: dev-pagerduty
+        pagerduty_configs:
+          - routing_key_file: /etc/alertmanager/secrets/pagerduty/routing-key
+            send_resolved: true
