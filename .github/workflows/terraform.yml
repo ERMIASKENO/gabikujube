@@ -65,6 +65,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: PR plan diagnostic tests (fake Terraform, no Azure)
+        run: python3 -m unittest discover -s infra/terraform/tests -p 'test_pr_plan.py' -v
       - name: Is the Azure sign-in configured?
         id: azure
         env:
@@ -179,20 +181,7 @@ jobs:
         run: terraform init -input=false -lockfile=readonly -backend-config="envs/${ENV}.backend.hcl"
       - name: Read-only plan and PR summary
         working-directory: ${{ env.WORKDIR }}
-        run: |
-          umask 077
-          trap 'rm -f .pr-plan.txt' EXIT
-          code=0
-          terraform plan -no-color -input=false -lock=false -var-file="envs/${ENV}.tfvars" \
-            -var='register_resource_providers=false' -detailed-exitcode > .pr-plan.txt 2>&1 || code=$?
-          case "$code" in
-            0) result='No changes.' ;;
-            2) result=$(grep -m1 -E '^Plan: [0-9]+ to add, [0-9]+ to change, [0-9]+ to destroy\.$' .pr-plan.txt || true)
-               result=${result:-Changes detected; no resource counts reported.} ;;
-            *) echo '::error::Terraform plan failed. Check read-only identity access, provider registration and backend configuration; reproduce privately for diagnostics.'; exit 1 ;;
-          esac
-          printf '## Terraform plan: %s\n\n%s\n' "$ENV" "$result" > summary.md
-          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: python3 "$GITHUB_WORKSPACE/scripts/ci/pr_plan.py"
       - name: Comment plan on PR (upsert)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
