@@ -9,9 +9,13 @@ env:
   SERVICEBUS_FQDN: sb-shopsphere-staging.servicebus.windows.net
 autoscaling:
   keda:
+    minReplicas: 2
     serviceBus:
       namespace: sb-shopsphere-staging
       topic: order-events
       subscription: notification
       messageCount: "20"
       identityClientId: "<keda-client-id>"
+pdb:
+  enabled: true
+  maxUnavailable: 1

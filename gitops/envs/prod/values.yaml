@@ -1,3 +1,6 @@
 # prod: chart defaults (10/25/50/100 with analysis), HPA min 3 for zone spread
 autoscaling:
   hpa: { minReplicas: 3 }
+# Keep the preview at the same minimum as active before the manual switch.
+rollout:
+  blueGreen: { previewReplicaCount: 3 }
