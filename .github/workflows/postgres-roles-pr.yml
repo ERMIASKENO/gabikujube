@@ -1,0 +1,30 @@
+name: PostgreSQL role rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/postgres-roles-pr.yml'
+      - 'scripts/database/**'
+      - 'apps/user/src/**'
+      - 'apps/inventory/app/**'
+      - 'apps/order/src/main/java/com/shopsphere/order/**'
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    name: Disposable PostgreSQL 16 role checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check role policy and parity with application migrations
+        run: python3 -m unittest discover -s scripts/database -p 'test_*.py' -v
+      - name: Preload the official PostgreSQL 16 image
+        run: docker --host unix:///var/run/docker.sock pull docker.io/library/postgres:16
+      - name: Rehearse bootstrap, migration, denial checks and rollback access
+        run: python3 scripts/database/test_pg16.py --disposable-local-container
