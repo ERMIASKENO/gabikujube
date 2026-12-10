@@ -1,0 +1,38 @@
+name: Payment ledger acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - apps/payment/**
+      - apps/order/**
+      - gitops/envs/dev/apps/payment.yaml
+      - .github/workflows/payment-ledger-pr.yml
+
+permissions:
+  contents: read
+
+jobs:
+  ledger:
+    name: PostgreSQL 16 replay across replicas and restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: apps/payment/go.mod
+          cache: false
+      - name: Exercise durable attempts against disposable PostgreSQL 16
+        run: bash apps/payment/test-postgres.sh
+      - name: Check payment unit and race tests
+        working-directory: apps/payment
+        run: go vet ./... && go test -race -count=1 ./...
+      - name: Check Order retry and pending outcomes
+        working-directory: apps/order
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -Dtest=CheckoutTest test

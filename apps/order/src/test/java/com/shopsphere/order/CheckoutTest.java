@@ -2,6 +2,7 @@ package com.shopsphere.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ResponseActions;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -86,9 +88,22 @@ class CheckoutTest {
                 .andRespond(withSuccess());
     }
 
+    private ResponseActions expectCharge(String token) {
+        return services.expect(requestTo("http://payment/api/payments/charge")).andExpect(method(HttpMethod.POST))
+                .andExpect(request -> {
+                    var id = store.created.getFirst();
+                    assertThat(request.getHeaders().get("Idempotency-Key")).containsExactly(id);
+                    content().json("""
+                            {"orderId":"%s","amountCents":2499,"currency":"EUR","cardToken":"%s"}
+                            """.formatted(id, token)).match(request);
+                });
+    }
+
     private void charge(String outcome) {
-        services.expect(requestTo("http://payment/api/payments/charge")).andExpect(method(HttpMethod.POST))
-                .andRespond(withSuccess("{\"status\":\"" + outcome + "\"}", MediaType.APPLICATION_JSON));
+        expectCharge("declined".equals(outcome) ? "tok_decline" : "tok_visa")
+                .andRespond(request -> withSuccess("""
+                        {"status":"%s","orderId":"%s"}
+                        """.formatted(outcome, store.created.getFirst()), MediaType.APPLICATION_JSON).createResponse(request));
     }
 
     private void cartEmptied() {
@@ -154,27 +169,41 @@ class CheckoutTest {
     }
 
     @Test
-    void aPaymentServiceThatFailsLeavesAFailedOrderAndTheSameRequestCanBeSentAgain() {
-        // first try: the payment service fails
+    void aLostPaymentReplyRetriesOnlyTheChargeWithTheSameKeyAndPayload() {
         cartPricesAndQuote();
         stockReserved();
-        services.expect(requestTo("http://payment/api/payments/charge")).andRespond(withServerError());
-        // second try with the same key: everything answers
-        cartPricesAndQuote();
-        stockReserved();
+        expectCharge("tok_visa").andRespond(withServerError());
         charge("approved");
         cartEmptied();
 
-        assertThatThrownBy(() -> checkout.placeOrder("u1", "PL", "tok_visa", "key-3"))
-                .isInstanceOf(RestClientResponseException.class);
-        assertThat(store.find(store.created.get(0)).status()).isEqualTo("failed");
-
-        var order = checkout.placeOrder("u1", "PL", "tok_visa", "key-3");
-
+        var first = checkout.placeOrder("u1", "PL", "tok_visa", "key-3");
+        assertThat(first.status()).isEqualTo("paid");
+        assertThat(checkout.placeOrder("u1", "PL", "tok_visa", "key-3")).isEqualTo(first);
+        assertThat(store.created).hasSize(1);
         services.verify();
-        assertThat(order.status()).isEqualTo("paid");
-        assertThat(store.created).hasSize(2);
-        assertThat(store.findByIdempotencyKey("key-3")).isEqualTo(order);
+    }
+
+    @Test
+    void anUnknownOutcomeKeepsTheOriginalKeyAndDoesNotClearTheCart() {
+        cartPricesAndQuote();
+        stockReserved();
+        expectCharge("tok_visa").andRespond(withServerError());
+        expectCharge("tok_visa").andRespond(withServerError());
+
+        var first = checkout.placeOrder("u1", "PL", "tok_visa", "key-3");
+        assertThat(first.status()).isEqualTo("pending");
+        assertThat(checkout.placeOrder("u1", "PL", "tok_visa", "key-3")).isEqualTo(first);
+        assertThat(store.created).hasSize(1);
+        services.verify();
+    }
+
+    @Test
+    void aConflictIsNotRetriedOrReportedAsADecline() {
+        cartPricesAndQuote();
+        stockReserved();
+        expectCharge("tok_visa").andRespond(withStatus(HttpStatus.CONFLICT));
+        assertThat(checkout.placeOrder("u1", "PL", "tok_visa", "key-3").status()).isEqualTo("pending");
+        services.verify();
     }
 
     @Test
