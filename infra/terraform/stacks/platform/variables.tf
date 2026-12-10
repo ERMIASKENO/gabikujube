@@ -416,3 +416,15 @@ variable "public_dns_zone_id" {
   type        = string
   default     = ""
 }
+
+variable "register_resource_providers" {
+  description = "Allow deployment-time Azure resource-provider registration. Cloud PR plans explicitly disable this."
+  type        = bool
+  default     = true
+}
+
+variable "frontdoor_origin_tls_name" {
+  description = "DNS SAN of the origin certificate. Required for production edge; distinct from the private IP used to provision the internal LB."
+  type        = string
+  default     = ""
+}

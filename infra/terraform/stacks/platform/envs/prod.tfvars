@@ -1,16 +1,7 @@
-# prod - the same baseline as dev and staging, with three system nodes and an
-# autoscaled user pool.
-# The subscription id is a placeholder: set it before the first deploy and run
-# the bootstrap scripts for that subscription (see infra/terraform/README.md).
-#
-# Hardening to consider before real production traffic (each is one setting):
-#   aks.authentication.mode     = "entra_azure_rbac"  + admin_group_object_ids
-#   aks.private_cluster_enabled = true                (needs runners inside the network: jumpbox component)
-#   aks.api_authorized_ip_ranges = [...]              (if the API server stays public)
-#   acr = { sku = "Premium", private_endpoint_enabled = true, public_network_access_enabled = false }
-#   aks.system_node_pool.only_critical_addons_enabled = true  (once a user pool is big enough for the platform add-ons)
+# Closed until approved subscription, identity, runner and cost inputs are supplied.
+# See docs/PRODUCTION-CONTROLS.md. An edge is a second, private-origin phase.
 env             = "prod"
-subscription_id = "33333333-3333-3333-3333-333333333333"
+subscription_id = null
 address_space   = "10.30.0.0/16"
 
 unique_suffix = ""
@@ -20,9 +11,9 @@ components = {
   monitoring        = true
   acr               = true
   aks               = true
-  keyvault          = false
-  data              = false
-  workload_identity = false
+  keyvault          = true
+  data              = true
+  workload_identity = true
   jumpbox           = false
   edge              = false
   alerts            = true
@@ -31,16 +22,20 @@ components = {
 
 aks = {
   sku_tier                 = "Standard"
-  private_cluster_enabled  = false
+  private_cluster_enabled  = true
   api_authorized_ip_ranges = []
 
+  gateway_api_enabled = true
+
   authentication = {
-    mode = "local_kubernetes_rbac"
+    mode                   = "entra_azure_rbac"
+    local_accounts_enabled = false
   }
 
   system_node_pool = {
-    vm_size    = "Standard_D8ds_v5"
-    node_count = 3
+    vm_size                      = "Standard_D8ds_v5"
+    node_count                   = 3
+    only_critical_addons_enabled = true
   }
 
   user_node_pools = {
@@ -53,7 +48,10 @@ aks = {
 }
 
 acr = {
-  sku = "Standard"
+  sku                           = "Premium"
+  private_endpoint_enabled      = true
+  public_network_access_enabled = false
+  zone_redundancy_enabled       = true
 }
 
 monitoring = {
@@ -80,6 +78,9 @@ data = {
   servicebus_premium = true
 }
 
+admin_group_object_ids      = []
+secret_writer_principal_ids = {}
+
 ci_principal_id     = ""
-public_host_name    = "shop.example.com"
-ingress_internal_ip = "10.30.15.250"
+public_host_name    = ""
+ingress_internal_ip = ""

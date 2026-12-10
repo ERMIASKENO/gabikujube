@@ -25,6 +25,19 @@ resource "azurerm_resource_group" "this" {
   name     = "rg-${local.name}"
   location = var.location
   tags     = local.tags
+
+  # Every deployable component references this group, including selective AKS
+  # targets. Unlike a check block, this prevents a plan from being applied.
+  lifecycle {
+    precondition {
+      condition     = var.env != "prod" || length(local.production_violations) == 0
+      error_message = "Production controls: ${join("; ", local.production_violations)}. See docs/PRODUCTION-CONTROLS.md."
+    }
+    precondition {
+      condition     = var.env == "prod" || local.approved_prod_subscription == "" || lower(data.azurerm_client_config.current.subscription_id) != local.approved_prod_subscription
+      error_message = "The approved production subscription cannot be selected by a non-production profile."
+    }
+  }
 }
 
 # ----------------------------------------------------------------- monitoring
@@ -232,6 +245,7 @@ module "edge" {
   resource_group_name     = azurerm_resource_group.this.name
   private_link_service_id = data.azurerm_private_link_service.ingress[0].id
   origin_private_ip       = var.ingress_internal_ip
+  origin_tls_name         = var.frontdoor_origin_tls_name
   public_host_name        = var.public_host_name
   waf_mode                = var.env == "prod" ? "Prevention" : "Detection"
   tags                    = local.tags
