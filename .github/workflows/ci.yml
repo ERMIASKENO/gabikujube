@@ -100,12 +100,17 @@ jobs:
         run: bash scripts/ci/validate-k8s.sh
 
   promote-dev:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && vars.ACR_DEV_LOGIN_SERVER != ''
+    needs: [changes, lint, build, platform-validate]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.changes.result == 'success' && needs.lint.result == 'success' && needs.build.result == 'success' &&
+      (needs.platform-validate.result == 'success' || needs.platform-validate.result == 'skipped') &&
+      vars.ACR_DEV_LOGIN_SERVER != ''
     uses: ./.github/workflows/promote.yml
     with:
       target: dev
       source: ci-artifacts
+      services: ${{ join(fromJSON(needs.changes.outputs.services), ',') }}
     permissions:
       contents: read
       id-token: write
@@ -115,7 +120,7 @@ jobs:
   # matrices mean individual job names come and go; this one always reports.
   ci-gate:
     if: always()
-    needs: [changes, lint, build, platform-validate]
+    needs: [changes, lint, build, platform-validate, promote-dev]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
