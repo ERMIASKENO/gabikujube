@@ -1,0 +1,47 @@
+# Check the declared workload before Pod creation/mesh injection. Kyverno's
+# existing Pod admission policy remains responsible for signature verification.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: shop-release-image
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: shop
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+      - apiGroups: [argoproj.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [rollouts]
+  variables:
+    - name: registry
+      expression: "'unconfigured.invalid'" # set by each environment overlay
+    - name: repository
+      expression: "variables.registry + '/shopsphere/' + object.metadata.name"
+    - name: imageFormat
+      expression: "'^[^:@]+(:[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127})?@sha256:[0-9a-f]{64}$'"
+    - name: declaredContainers
+      expression: >-
+        object.spec.template.spec.containers +
+        (has(object.spec.template.spec.initContainers) ? object.spec.template.spec.initContainers : [])
+  validations:
+    - expression: >-
+        variables.declaredContainers.all(c,
+          (c.image.startsWith(variables.repository + '@') || c.image.startsWith(variables.repository + ':')) &&
+          c.image.matches(variables.imageFormat) && !c.image.matches('@sha256:0{64}$'))
+      message: Each declared container must use this environment's ACR, the workload's own shopsphere repository, and a non-placeholder SHA-256 digest.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: shop-release-image
+spec:
+  policyName: shop-release-image
+  # Promote each environment to [Deny, Audit] separately after its drills.
+  validationActions: [Warn, Audit]

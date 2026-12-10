@@ -5,7 +5,15 @@ kind: Kustomization
 resources:
   - ../../base
 
+components:
+  - ../../components/release-images
+
 patches:
+  - target: { kind: ValidatingAdmissionPolicy, name: shop-release-image }
+    patch: |-
+      - op: replace
+        path: /spec/variables/0/expression
+        value: "'acrshopsphereprod.azurecr.io'"
   - target: { kind: Gateway, name: shop-gateway }
     patch: |-
       - op: replace
