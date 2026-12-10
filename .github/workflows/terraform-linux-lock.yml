@@ -1,0 +1,78 @@
+name: Terraform Linux provider lock
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/terraform-linux-lock.yml'
+      - 'infra/terraform/stacks/platform/versions.tf'
+      - 'infra/terraform/stacks/platform/.terraform.lock.hcl'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-provider-lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.2 # match terraform.yml
+          terraform_wrapper: false
+      - name: Fetch signed packages from the origin registry (no backend or provider cache)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/platform-linux-lock"
+          mkdir -m 700 "$work" "$work/home"
+          cp infra/terraform/stacks/platform/{versions.tf,.terraform.lock.hcl} "$work/"
+          printf 'provider_installation {\n  direct {}\n}\n' > "$work/direct.tfrc"
+          if ! env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work" TF_CLI_CONFIG_FILE="$work/direct.tfrc" \
+            terraform -chdir="$work" providers lock -no-color -platform=linux_amd64 > "$work/origin.log" 2>&1; then
+            echo '::error::Origin provider lock verification failed; no checksums reported.'; exit 1
+          fi
+      - name: Report only verified additive linux_amd64 h1 entries
+        shell: python
+        run: |
+          import os, re, sys
+          from pathlib import Path
+
+          work = Path(os.environ['RUNNER_TEMP']) / 'platform-linux-lock'
+          lock = '.terraform.lock.hcl'
+          base = (Path('infra/terraform/stacks/platform') / lock).read_bytes()
+          candidate = (work / lock).read_bytes()
+          receipt = (work / 'origin.log').read_bytes()
+          providers = [b'azure/azapi', b'hashicorp/azurerm', b'hashicorp/random']
+          additions = []
+          for provider in providers:
+              block = rb'(?ms)^provider "registry\.terraform\.io/' + re.escape(provider) + rb'" \{\n(.*?)^\}\n'
+              old, new = (re.findall(block, text) for text in (base, candidate))
+              if len(old) != 1 or len(new) != 1:
+                  sys.exit('::error::Unexpected provider set. No checksums reported.')
+              version = re.search(rb'(?m)^  version\s*= "([0-9]+\.[0-9]+\.[0-9]+)"$', old[0])
+              signed = rb' \(signed by (?:HashiCorp|a HashiCorp partner)(?:, key ID [A-Fa-f0-9]+)?\)\s*$'
+              if not version or not re.search(rb'(?im)^- Retrieved ' + re.escape(provider) + rb' v?' +
+                                              re.escape(version[1]) + rb' for linux_amd64' + signed, receipt):
+                  sys.exit('::error::Expected origin signing receipt not found. No checksums reported.')
+              hashes = rb'(?m)^    "(h1:[A-Za-z0-9+/]{43}=)",\n'
+              extra = set(re.findall(hashes, new[0])) - set(re.findall(hashes, old[0]))
+              if len(extra) > 1:
+                  sys.exit('::error::Unexpected number of platform checksums. No checksums reported.')
+              for digest in extra:
+                  line = b'    "' + digest + b'",\n'
+                  if new[0].count(line) != 1:
+                      sys.exit('::error::Duplicate platform checksum. No checksums reported.')
+                  candidate = re.sub(block, lambda m: m[0].replace(line, b''), candidate, count=1)
+                  additions.append((provider, digest))
+          # Permit no version, constraint, old checksum, other provider or even formatting changes.
+          if candidate != base:
+              sys.exit('::error::The native lock diff is not limited to additive h1 entries. No checksums reported.')
+          for provider, digest in additions:
+              print(provider.decode('ascii'), '+', digest.decode('ascii'), flush=True)
+          if additions:
+              sys.exit('::error::Missing signed Linux provider checksums; review the additions above.')
+          print('The platform lock already contains the verified linux_amd64 checksums.')
