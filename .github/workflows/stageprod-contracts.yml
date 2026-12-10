@@ -1,0 +1,37 @@
+name: Staging and production GitOps contracts
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/stageprod-contracts.yml'
+      - '.github/actions/setup-k8s-tools/**'
+      - 'tests/stageprod/**'
+      - 'deploy/charts/microservice/**'
+      - 'gitops/apps/**'
+      - 'gitops/clusters/staging/**'
+      - 'gitops/clusters/prod/**'
+      - 'gitops/cluster-config/**'
+      - 'gitops/envs/staging/**'
+      - 'gitops/envs/prod/**'
+
+permissions:
+  contents: read
+
+jobs:
+  render-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-k8s-tools
+      - name: Test rendered policies and workloads without a cluster
+        env:
+          RENDER: '1'
+        run: |
+          python3 -m venv .venv-stageprod
+          .venv-stageprod/bin/python -m pip install --disable-pip-version-check --only-binary=:all: PyYAML==6.0.3
+          .venv-stageprod/bin/python tests/stageprod/test_release.py -v
