@@ -1,0 +1,60 @@
+# dev-readiness.rules.yml is extracted from the dev Helm values before this test.
+rule_files: [dev-readiness.rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: healthy certificate with its object namespace exported by Prometheus
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",namespace="cert-manager",exported_namespace="istio-ingress"}'
+        values: '1209600+0x16'
+    alert_rule_test:
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 15m
+        exp_alerts: []
+
+  - name: healthy certificate with the legacy direct namespace
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",namespace="istio-ingress"}'
+        values: '1209600+0x16'
+    alert_rule_test:
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 15m
+        exp_alerts: []
+
+  - name: absent metrics fire only after fifteen minutes
+    alert_rule_test:
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 15m
+        exp_alerts: &firing
+          - exp_labels: { severity: page, environment: dev, service: shop-gateway }
+            exp_annotations:
+              summary: Dev ingress certificate expires in less than seven days or cert-manager metrics are absent.
+
+  - name: exactly seven days is healthy, then imminent expiry fires after fifteen minutes
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",namespace="cert-manager",exported_namespace="istio-ingress"}'
+        values: '604800+0x16'
+    alert_rule_test:
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 15m
+        exp_alerts: []
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 16m
+        exp_alerts: *firing
+
+  - name: unrelated healthy series cannot stand in for the missing certificate
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="other-cert",namespace="cert-manager",exported_namespace="istio-ingress"}'
+        values: '1209600+0x16'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="other-cert",namespace="istio-ingress"}'
+        values: '1209600+0x16'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",namespace="istio-ingress",exported_namespace="other-namespace"}'
+        values: '1209600+0x16'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",namespace="other-namespace"}'
+        values: '1209600+0x16'
+    alert_rule_test:
+      - alertname: DevGatewayCertificateAtRisk
+        eval_time: 15m
+        exp_alerts: *firing

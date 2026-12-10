@@ -96,6 +96,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-k8s-tools
+      - name: Test the dev gateway certificate alert with promtool
+        working-directory: scripts/ci/prometheus
+        run: |
+          yq -e '.additionalPrometheusRulesMap."dev-readiness"' \
+            "$GITHUB_WORKSPACE/gitops/envs/dev/platform/kube-prometheus-stack.yaml" > dev-readiness.rules.yml
+          docker run --rm --network none --entrypoint /bin/promtool \
+            -v "$PWD:/rules:ro" -w /rules prom/prometheus:v3.5.0 test rules dev-gateway-cert.test.yml
       - name: helm lint/template + kustomize build + kubeconform + generated-file drift
         run: bash scripts/ci/validate-k8s.sh
 
