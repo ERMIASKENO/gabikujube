@@ -25,6 +25,7 @@ name: terraform
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "infra/terraform/**"
       - "scripts/linux/**"
@@ -101,6 +102,10 @@ jobs:
             terraform -chdir="$d" test
             echo "::endgroup::"
           done
+      - name: Production guard regression tests (no Azure)
+        run: |
+          python3 -m unittest discover -s infra/terraform/tests -p 'test_production*.py' -v
+          terraform -chdir="$WORKDIR" test -var-file=envs/dev.tfvars -filter=tests/production.tftest.hcl
       - name: Components the deploy workflow can select
         run: bash scripts/ci/tf-targets.sh --list
       - name: IaC misconfiguration scan (report-only until the baseline is triaged)
@@ -122,7 +127,7 @@ jobs:
   plan:
     needs: static
     # Simulation mode: skip cloud plans until Azure OIDC is configured
-    if: github.event_name == 'pull_request' && needs.static.outputs.azure == 'true'
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && needs.static.outputs.azure == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -151,38 +156,43 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - name: Production preflight before Azure sign-in
+        if: matrix.env == 'prod'
+        env:
+          PRIVATE_RUNNER: ${{ fromJSON(vars.TF_RUNNERS || '{}').prod }}
+        run: python3 infra/terraform/tools/production_preflight.py --runner "$PRIVATE_RUNNER"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
-      - name: State storage (created on the first run, checked afterwards)
-        run: bash scripts/ci/ensure-state-backend.sh "${WORKDIR}/envs/${ENV}.backend.hcl"
-      - name: init
-        working-directory: ${{ env.WORKDIR }}
-        run: terraform init -backend-config="envs/${ENV}.backend.hcl"
-      - name: plan
+      - name: Verify that the state blob already exists (read-only)
         working-directory: ${{ env.WORKDIR }}
         run: |
-          set +e
-          terraform plan -var-file="envs/${ENV}.tfvars" -out=tfplan -detailed-exitcode -lock-timeout=5m
-          code=$?
-          set -e
-          [[ ${code} -eq 1 ]] && exit 1
-          terraform show -no-color tfplan > plan.txt
-          {
-            echo "## Terraform plan: ${ENV}"
-            echo '```'
-            grep -E '^(Plan:|No changes)' plan.txt || true
-            echo '```'
-            echo "<details><summary>full plan</summary>"
-            echo
-            echo '```hcl'
-            head -c 60000 plan.txt
-            echo '```'
-            echo "</details>"
-          } > summary.md
-          cat summary.md >>"${GITHUB_STEP_SUMMARY}"
+          file="envs/${ENV}.backend.hcl"
+          field() { sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "$file"; }
+          exists=$(az storage blob exists --auth-mode login --account-name "$(field storage_account_name)" \
+            --container-name "$(field container_name)" --name "$(field key)" --query exists -o tsv) || exists=false
+          [[ "$exists" == true ]] || { echo '::error::State is missing or unreadable. Bootstrap outside this PR and grant the plan identity read access.'; exit 1; }
+      - name: init existing backend
+        working-directory: ${{ env.WORKDIR }}
+        run: terraform init -input=false -lockfile=readonly -backend-config="envs/${ENV}.backend.hcl"
+      - name: Read-only plan and PR summary
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          umask 077
+          trap 'rm -f .pr-plan.txt' EXIT
+          code=0
+          terraform plan -no-color -input=false -lock=false -var-file="envs/${ENV}.tfvars" \
+            -var='register_resource_providers=false' -detailed-exitcode > .pr-plan.txt 2>&1 || code=$?
+          case "$code" in
+            0) result='No changes.' ;;
+            2) result=$(grep -m1 -E '^Plan: [0-9]+ to add, [0-9]+ to change, [0-9]+ to destroy\.$' .pr-plan.txt || true)
+               result=${result:-Changes detected; no resource counts reported.} ;;
+            *) echo '::error::Terraform plan failed. Check read-only identity access, provider registration and backend configuration; reproduce privately for diagnostics.'; exit 1 ;;
+          esac
+          printf '## Terraform plan: %s\n\n%s\n' "$ENV" "$result" > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Comment plan on PR (upsert)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:

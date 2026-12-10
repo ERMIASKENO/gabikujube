@@ -126,12 +126,20 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
+      - name: Production resource, cost and subscription preflight (no Azure access)
+        if: inputs.environment == 'prod'
+        env:
+          PRIVATE_RUNNER: ${{ fromJSON(vars.TF_RUNNERS || '{}').prod }}
+        run: |
+          [[ "$ACTION" != destroy ]] || { echo '::error::Production destroy requires a separate reviewed retirement procedure.'; exit 1; }
+          python3 infra/terraform/tools/production_preflight.py --runner "$PRIVATE_RUNNER"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
-      - name: State storage (created on the first run, checked afterwards)
+      - name: State storage (created on the first non-production run, checked afterwards)
+        if: inputs.environment != 'prod'
         run: bash scripts/ci/ensure-state-backend.sh "${WORKDIR}/envs/${ENV}.backend.hcl"
       - name: init
         working-directory: ${{ env.WORKDIR }}

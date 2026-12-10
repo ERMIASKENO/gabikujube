@@ -34,3 +34,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "origin_tls_name" {
+  description = "Hostname checked against the certificate of a private origin. Empty preserves existing non-production origin configuration."
+  type        = string
+  default     = ""
+}

@@ -11,7 +11,7 @@ provider "azurerm" {
   storage_use_azuread = true
   # Only register the resource providers we use (least privilege for the CI identity)
   resource_provider_registrations = "none"
-  resource_providers_to_register = [
+  resource_providers_to_register = var.register_resource_providers ? [
     "Microsoft.ContainerService",
     "Microsoft.ContainerRegistry",
     "Microsoft.KeyVault",
@@ -26,7 +26,7 @@ provider "azurerm" {
     "Microsoft.Compute",
     "Microsoft.Consumption",
     "Microsoft.PolicyInsights",
-  ]
+  ] : []
 
   features {
     key_vault {
@@ -40,5 +40,6 @@ provider "azurerm" {
 }
 
 provider "azapi" {
-  subscription_id = var.subscription_id
+  subscription_id            = var.subscription_id
+  skip_provider_registration = var.register_resource_providers ? null : true
 }

@@ -41,8 +41,8 @@ resource "azurerm_cdn_frontdoor_origin" "aks" {
   name                           = "origin-aks-${var.location}"
   cdn_frontdoor_origin_group_id  = azurerm_cdn_frontdoor_origin_group.aks.id
   enabled                        = true
-  host_name                      = var.origin_private_ip # internal LB frontend IP
-  origin_host_header             = var.public_host_name  # Istio Gateway serves this cert
+  host_name                      = coalesce(var.origin_tls_name, var.origin_private_ip)
+  origin_host_header             = var.public_host_name
   certificate_name_check_enabled = true
   http_port                      = 80
   https_port                     = 443
