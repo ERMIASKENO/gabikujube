@@ -54,19 +54,11 @@ jobs:
           SERVICES: ${{ inputs.services }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          requested="${SERVICES// /}"
-          [[ "${requested}" =~ ^[a-z0-9,-]+$ ]] ||
-            fail "services may only contain service names separated by commas: '${SERVICES}'"
-          all="$(find apps -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)"
-          if [[ "${requested}" == "all" ]]; then
-            wanted="${all}"
-          else
-            wanted="$(tr ',' '\n' <<<"${requested}" | sed '/^$/d' | sort -u)"
-          fi
+          [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Release images must be built from main."
+          services="$(python3 scripts/ci/release_integrity.py select)"
+          wanted="$(jq -r '.[]' <<<"${services}")"
           registries=""
           while read -r service; do
-            grep -qxF "${service}" <<<"${all}" ||
-              fail "unknown service '${service}'. Valid: all $(tr '\n' ' ' <<<"${all}")"
             repository="$(sed -nE 's/^[[:space:]]+repository:[[:space:]]*([^[:space:]]+).*/\1/p' "gitops/envs/dev/apps/${service}.yaml" | head -n 1)"
             [[ -n "${repository}" ]] || fail "no image.repository in gitops/envs/dev/apps/${service}.yaml"
             registries+="${repository%%/*}"$'\n'
@@ -74,10 +66,10 @@ jobs:
           registry="$(sort -u <<<"${registries}" | sed '/^$/d')"
           [[ "$(wc -l <<<"${registry}")" -eq 1 && "${registry}" =~ ^[a-z0-9]+\.azurecr\.io$ ]] ||
             fail "expected one *.azurecr.io registry in gitops/envs/dev/apps, found: $(tr '\n' ' ' <<<"${registry}")"
-          echo "services=$(jq -cR 'select(length>0)' <<<"${wanted}" | jq -cs .)" >>"${GITHUB_OUTPUT}"
+          echo "services=${services}" >>"${GITHUB_OUTPUT}"
           echo "registry=${registry}" >>"${GITHUB_OUTPUT}"
           {
-            echo "## publish to dev"
+            echo "## Requested dev builds (not release evidence)"
             echo "- registry: \`${registry}\`"
             echo "- services: \`$(tr '\n' ' ' <<<"${wanted}")\`"
           } >>"${GITHUB_STEP_SUMMARY}"
@@ -102,55 +94,55 @@ jobs:
       security-events: write   # Trivy SARIF -> code scanning
       packages: read
 
-  # Records what was published, also when only some of the builds succeeded.
+  # A signed registry image is not, on its own, a complete release.
   record:
     needs: [select, build]
-    if: always() && needs.select.result == 'success'
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write          # pushes the branch with the new tags and digests
     steps:
+      - name: Require successful selection and every matrix build
+        env:
+          SELECT_RESULT: ${{ needs.select.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          [[ "$SELECT_RESULT" == success && "$BUILD_RESULT" == success ]] || {
+            echo '::error::Incomplete release: selection or builds did not succeed. No release will be recorded.'; exit 1;
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
           path: digests
-          merge-multiple: true
+          merge-multiple: false
+      - id: verify
+        name: Require exactly one current digest per requested service
+        env:
+          EXPECTED: ${{ needs.select.outputs.services }}
+        run: python3 scripts/ci/release_integrity.py record >>"${GITHUB_OUTPUT}"
       - name: Write tags and digests to gitops/envs/dev/apps
         env:
+          ITEMS: ${{ steps.verify.outputs.items }}
           BRANCH: deploy/dev-images-${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMPARE_URL: ${{ github.server_url }}/${{ github.repository }}/compare/main...deploy/dev-images-${{ github.run_id }}?expand=1
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          shopt -s nullglob
-          files=(digests/*.json)
-          (( ${#files[@]} > 0 )) || fail "No image was published: see the build jobs of this run."
+          records="$(jq -ce 'select(type == "array" and length > 0) | .[]' <<<"${ITEMS}")"
           table=""
-          for file in "${files[@]}"; do
-            service="$(jq -r .service "${file}")"
-            digest="$(jq -r .digest "${file}")"
-            tag="$(jq -r .tag "${file}")"
-            [[ "${service}" =~ ^[a-z0-9-]+$ && "${digest}" =~ ^sha256:[a-f0-9]{64}$ && "${tag}" =~ ^[a-f0-9]{7,40}$ ]] ||
-              fail "unexpected content in ${file}"
+          while IFS= read -r item; do
+            service="$(jq -r .service <<<"${item}")"
+            digest="$(jq -r .digest <<<"${item}")"
+            tag="$(jq -r .tag <<<"${item}")"
             values="gitops/envs/dev/apps/${service}.yaml"
             [[ -f "${values}" ]] || fail "no ${values}"
-            # quoted on purpose: an all-digit tag must stay a string
-            sed -i -E "s|^(  tag:).*|\1 \"${tag}\"|; s|^(  digest:).*|\1 \"${digest}\"|" "${values}"
-            grep -qF "digest: \"${digest}\"" "${values}" || fail "could not write the digest into ${values}"
+            TAG="${tag}" DIGEST="${digest}" yq -i '.image.tag = strenv(TAG) | .image.digest = strenv(DIGEST)' "${values}"
             table+="| ${service} | \`${tag}\` | \`${digest}\` |"$'\n'
-          done
-          rm -rf digests
-          {
-            echo "## Published to dev"
-            echo "| service | tag | digest |"
-            echo "|---|---|---|"
-            echo -n "${table}"
-            echo
-          } >>"${GITHUB_STEP_SUMMARY}"
+          done <<<"${records}"
           if git diff --quiet; then
-            echo "gitops/envs/dev/apps already names these images; nothing to change." >>"${GITHUB_STEP_SUMMARY}"
+            echo "Complete requested set verified; gitops/envs/dev/apps already pins these digests." >>"${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -159,6 +151,10 @@ jobs:
           git commit -am "deploy(dev): images from run ${GITHUB_RUN_ID}" -m "Published by ${RUN_URL}"
           git push origin "${BRANCH}"
           {
+            echo "## Complete requested dev image set (not deployed)"
+            echo "| service | tag | digest |"
+            echo "|---|---|---|"
+            printf '%s\n' "${table}"
             echo "Branch \`${BRANCH}\` holds the new tags and digests."
             echo "Open the pull request: ${COMPARE_URL}"
             echo "Argo CD deploys the images once it is merged."

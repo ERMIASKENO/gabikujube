@@ -44,7 +44,6 @@ concurrency:
 
 jobs:
   plan:
-    if: vars.ACR_DEV_LOGIN_SERVER != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -54,20 +53,28 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Require configured release on main
+        env:
+          DEV_REGISTRY: ${{ vars.ACR_DEV_LOGIN_SERVER }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main && -n "$DEV_REGISTRY" ]] || {
+            echo '::error::Promotion requires main and ACR_DEV_LOGIN_SERVER.'; exit 1;
+          }
+
       - if: inputs.source == 'ci-artifacts'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
           path: digests
-          merge-multiple: true
+          merge-multiple: false
 
       - id: items
         name: Build promotion list
         env:
           TARGET: ${{ inputs.target }}
-          SERVICES: ${{ inputs.services || 'all' }}
+          SERVICES: ${{ inputs.services }}
           SOURCE: ${{ inputs.source || 'git' }}
-        run: bash scripts/ci/promotion-plan.sh >>"${GITHUB_OUTPUT}"
+        run: python3 scripts/ci/release_integrity.py promote >>"${GITHUB_OUTPUT}"
 
   copy-image:
     needs: plan
@@ -103,11 +110,18 @@ jobs:
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/_build-service.yml@refs/heads/main" \
             >/dev/null
       - name: Copy image with its signature, SBOM and provenance (same digest)
-        run: oras cp --recursive "${SRC}" "${DST}"
+        run: |
+          oras cp --recursive "${SRC}" "${DST}"
+          [[ "$(oras resolve "${DST}")" == "${SRC##*@}" ]] || {
+            echo '::error::Destination tag does not resolve to the verified digest.'; exit 1;
+          }
 
   update-gitops:
     needs: [plan, copy-image]
-    if: always() && needs.plan.outputs.items != '[]' && (needs.copy-image.result == 'success' || needs.copy-image.result == 'skipped')
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.items != '' &&
+      needs.plan.outputs.items != '[]' && (needs.copy-image.result == 'success' ||
+      (inputs.target == 'dev' && needs.copy-image.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
