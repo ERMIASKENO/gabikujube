@@ -8,7 +8,7 @@ ARG GO_VERSION=1.27
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS deps
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 # Cache module downloads across builds (BuildKit cache mount, not a layer)
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 

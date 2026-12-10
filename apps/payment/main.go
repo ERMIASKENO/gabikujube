@@ -1,10 +1,4 @@
-// payment: charges an order. Released with BLUE-GREEN (see gitops values):
-// money-moving code gets a full preview stack + pre-promotion analysis and an
-// atomic switch, instead of a gradual canary that would mix versions.
-//
-// Demonstrates: idempotency keys (safe retries from Istio / clients),
-// fault injection via SIMULATED_ERROR_RATE so you can watch Argo Rollouts
-// analysis fail and abort a release, graceful shutdown.
+// payment records simulated approvals and declines; it never charges a card.
 package main
 
 import (
@@ -19,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -49,49 +42,44 @@ var (
 )
 
 type server struct {
-	mu          sync.Mutex
-	idempotency map[string]ChargeResponse // production: Redis/Postgres with TTL
-	errorRate   float64
+	store     ledger
+	errorRate float64
 }
 
 func (s *server) charge(w http.ResponseWriter, r *http.Request) {
-	if s.errorRate > 0 && mrand.Float64() < s.errorRate {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "simulated failure"})
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || !safeID.MatchString(keys[0]) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "one valid Idempotency-Key is required"})
 		return
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if key != "" {
-		s.mu.Lock()
-		prev, seen := s.idempotency[key]
-		s.mu.Unlock()
-		if seen {
-			writeJSON(w, http.StatusOK, prev)
-			return
-		}
-	}
-
-	var req ChargeRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+	req, err := readCharge(http.MaxBytesReader(w, r.Body, 1<<16))
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body"})
 		return
 	}
-	if req.OrderID == "" || req.AmountCents <= 0 || req.CardToken == "" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "orderId, amountCents and cardToken are required"})
+	if !req.valid() {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "invalid order, amount, currency or simulator token"})
 		return
 	}
-
-	resp := ChargeResponse{PaymentID: "pay_" + randomID(), OrderID: req.OrderID, Status: "approved"}
-	if req.CardToken == "tok_decline" {
-		resp.Status, resp.Reason = "declined", "card_declined"
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	resp, created, err := s.store.record(ctx, keys[0], req)
+	switch {
+	case errors.Is(err, errConflict):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "key or order already used for a different attempt"})
+	case err != nil:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "payment ledger unavailable"})
+	default:
+		if created {
+			charges.Inc(resp.Status)
+			// Simulate a lost acknowledgement after commit. A retry reads the ledger.
+			if s.errorRate > 0 && mrand.Float64() < s.errorRate {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "simulated acknowledgement failure"})
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
-	charges.Inc(resp.Status)
-
-	if key != "" {
-		s.mu.Lock()
-		s.idempotency[key] = resp
-		s.mu.Unlock()
-	}
-	writeJSON(w, http.StatusOK, resp)
 }
 
 func newMux(s *server, ready *atomic.Bool) *http.ServeMux {
@@ -99,9 +87,15 @@ func newMux(s *server, ready *atomic.Bool) *http.ServeMux {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version})
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if !ready.Load() {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "draining"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if err := s.store.ready(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "ledger unavailable"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
@@ -115,7 +109,16 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	buildInfo.Inc(version)
 	rate, _ := strconv.ParseFloat(os.Getenv("SIMULATED_ERROR_RATE"), 64)
-	s := &server{idempotency: map[string]ChargeResponse{}, errorRate: rate}
+	store, closeStore, err := openLedger(os.Getenv("PAYMENT_ENVIRONMENT"), os.Getenv("PAYMENT_DATABASE_URL"))
+	if err != nil {
+		slog.Error("cannot initialize payment ledger", "reason", err)
+		os.Exit(1)
+	}
+	defer closeStore()
+	if _, ok := store.(*memoryLedger); ok {
+		slog.Warn("dev simulator uses volatile per-process storage; no cross-replica or restart protection")
+	}
+	s := &server{store: store, errorRate: rate}
 
 	var ready atomic.Bool
 	ready.Store(true)
@@ -164,7 +167,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 func randomID() string {
-	b := make([]byte, 8)
+	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }

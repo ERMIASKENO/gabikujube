@@ -24,7 +24,7 @@ public interface OrderStore {
     void setStatus(String orderId, String status);
 
     /**
-     * The checkout stopped half way (out of stock, payment service down): the
+     * The checkout stopped before submitting payment (e.g. out of stock): the
      * order becomes "failed" and gives its Idempotency-Key back, so the client
      * can send the same request again.
      */

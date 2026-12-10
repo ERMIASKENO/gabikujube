@@ -9,7 +9,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -21,7 +23,7 @@ import io.micrometer.core.instrument.MeterRegistry;
  * Everything before the order is stored only reads. From there on each step
  * changes something (stock, the card), and the stored order is the record of
  * it: "pending" while the checkout runs, then "paid" or "payment_declined",
- * or "failed" if a step did not answer. Orders live in the {@link OrderStore}.
+ * or "failed" if reservation fails. A charge without a confirmed outcome stays pending. Orders live in the {@link OrderStore}.
  *
  * The order-events message lets notification (and future consumers) react
  * asynchronously without order knowing about them. The checkout hands it to
@@ -92,28 +94,28 @@ public class OrderService {
 
         // Stored before anything is reserved or charged. If the store cannot be
         // reached the checkout stops here, with nothing to undo.
-        if (!store.create(new Order(orderId, userId, "pending", totalCents, items), idempotencyKey)) {
+        Order pending = new Order(orderId, userId, "pending", totalCents, items);
+        if (!store.create(pending, idempotencyKey)) {
             // the same Idempotency-Key arrived twice at the same moment: the other request owns the order
             return store.findByIdempotencyKey(idempotencyKey);
         }
 
-        String status;
         try {
             http.post().uri(inventoryUrl + "/api/inventory/reserve").contentType(MediaType.APPLICATION_JSON)
                     .body(Map.of("orderId", orderId, "items", items)).retrieve().toBodilessEntity();
-
-            Map<String, Object> payment = http.post().uri(paymentUrl + "/api/payments/charge")
-                    .header("Idempotency-Key", orderId) // safe for Istio to retry
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("orderId", orderId, "amountCents", totalCents, "currency", "EUR", "cardToken", cardToken))
-                    .retrieve().body(Map.class);
-            status = "approved".equals(payment.get("status")) ? "paid" : "payment_declined";
-            // compensation for declined payments (release reservation) would go here
         } catch (RuntimeException e) {
-            // out of stock, or a service that did not answer: the client gets that
-            // answer and may try again with the same Idempotency-Key
-            abandon(orderId);
+            abandon(orderId); // payment has not been called
             throw e;
+        }
+
+        String status;
+        try {
+            status = charge(orderId, totalCents, cardToken);
+        } catch (RuntimeException e) {
+            // A timeout may mean the ledger committed but the reply was lost. Keep the
+            // association: a retry of the client key must not mint a different order.
+            log.warn("payment result unconfirmed for {}; retained pending order", orderId);
+            return pending;
         }
 
         if ("paid".equals(status)) {
@@ -135,6 +137,27 @@ public class OrderService {
         meters.counter("orders_placed_total", "status", status).increment();
         events.publish(Map.of("type", "OrderPlaced", "orderId", orderId, "status", status, "totalCents", totalCents, "currency", "EUR"));
         return order;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String charge(String orderId, long totalCents, String cardToken) {
+        var payload = Map.of("orderId", orderId, "amountCents", totalCents, "currency", "EUR", "cardToken", cardToken);
+        for (int attempt = 0; ; attempt++) {
+            try {
+                Map<String, Object> result = http.post().uri(paymentUrl + "/api/payments/charge")
+                        .header("Idempotency-Key", orderId).contentType(MediaType.APPLICATION_JSON)
+                        .body(payload).retrieve().body(Map.class);
+                if (result != null && orderId.equals(result.get("orderId"))) {
+                    if ("approved".equals(result.get("status"))) return "paid";
+                    if ("declined".equals(result.get("status"))) return "payment_declined";
+                }
+                throw new IllegalStateException("unexpected payment response");
+            } catch (RestClientResponseException e) {
+                if (attempt != 0 || !e.getStatusCode().is5xxServerError()) throw e;
+            } catch (ResourceAccessException e) {
+                if (attempt != 0) throw e;
+            }
+        }
     }
 
     private void abandon(String orderId) {

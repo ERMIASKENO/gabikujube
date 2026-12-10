@@ -3,3 +3,7 @@ image:
   repository: acrshopspheredev.azurecr.io/shopsphere/payment
   tag: "2555162"
   digest: "sha256:4e88e02cc024a6fa74160d978e06dcc92c0dff69325cdb79ff89c44cdc5d13cb"
+
+# Explicit simulator-only opt-in until dev has its dedicated payment ledger.
+env:
+  PAYMENT_ENVIRONMENT: dev

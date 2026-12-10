@@ -1,9 +1,7 @@
 package main
 
 // Minimal, dependency-free Prometheus text-format exporter (counter + histogram).
-// Go services in this repo deliberately have zero third-party modules, which
-// keeps images tiny and Trivy/Dependabot noise at zero. Swap for
-// github.com/prometheus/client_golang if you need more metric types.
+// This exporter does not depend on a Prometheus client library.
 
 import (
 	"fmt"
