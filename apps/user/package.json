@@ -11,7 +11,7 @@
   "dependencies": {
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.5",
-    "jose": "^6.0.0",
+    "jose": "^6.2.19",
     "pg": "^8.23.1",
     "prom-client": "^15.1.3"
   }
