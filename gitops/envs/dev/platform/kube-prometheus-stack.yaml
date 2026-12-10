@@ -20,7 +20,12 @@ additionalPrometheusRulesMap:
             annotations:
               summary: No Ready catalogue pod reported for 10m; check rollout and kube-state-metrics.
           - alert: DevGatewayCertificateAtRisk
-            expr: (max(certmanager_certificate_expiration_timestamp_seconds{namespace="istio-ingress",name="shop-tls"}) or vector(0)) - time() < 7 * 86400
+            # On scrape-label collisions, the Certificate's namespace moves to exported_namespace.
+            expr: >-
+              (max(
+                certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",exported_namespace="istio-ingress"}
+                or certmanager_certificate_expiration_timestamp_seconds{name="shop-tls",namespace="istio-ingress",exported_namespace=""}
+              ) or vector(0)) - time() < 7 * 86400
             for: 15m
             labels: { severity: page, environment: dev, service: shop-gateway }
             annotations:
