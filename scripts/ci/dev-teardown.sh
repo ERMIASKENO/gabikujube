@@ -16,6 +16,16 @@
 #       it. Stops with an error if the guards differ from the ones listed here,
 #       so a newly protected resource is never removed by surprise.
 #
+#   dev-teardown.sh forget-access
+#       Run in the stack directory after terraform init. Takes the role
+#       assignments (and any other Microsoft.Authorization object) out of the
+#       dev state (terraform state rm) without touching them in Azure. The
+#       pipeline identity is a Contributor, which may not remove role
+#       assignments, so a destroy that includes them stops with
+#       AuthorizationFailed. They sit on resources inside the dev resource
+#       group, which the teardown deletes; a rebuild creates new ones
+#       (docs/DEV-TEARDOWN-REBUILD.md).
+#
 # Never touched: the state storage (rg-shopsphere-tfstate) and the state blob.
 # The Key Vault is soft-deleted, not purged (purge protection, 90 days).
 set -euo pipefail
@@ -121,8 +131,46 @@ print("dev-teardown: in this checkout only: 6 prevent_destroy guards off; "
 PY
 }
 
+forget_access() {
+  local found addrs=()
+  [[ -f "${PWD}/providers.tf" ]] || die "forget-access runs in the stack directory (infra/terraform/stacks/platform)"
+  found="$(terraform show -json | python3 -c '
+import json, re, sys
+
+state = json.load(sys.stdin)
+# Microsoft.Authorization objects: deleting them needs Microsoft.Authorization/*/delete,
+# which Contributor lacks.
+AUTHZ = re.compile(r"^azurerm_(role_assignment|role_definition|management_lock|"
+                   r"(resource_group_|resource_|subscription_)?policy_assignment|policy_(set_)?definition)$")
+
+def walk(module):
+    yield from module.get("resources", [])
+    for child in module.get("child_modules", []):
+        yield from walk(child)
+
+for r in walk(state.get("values", {}).get("root_module", {})):
+    if r.get("mode") != "managed":
+        continue
+    azapi_type = str((r.get("values") or {}).get("type", ""))
+    if AUTHZ.match(r["type"]) or (
+        r["type"] == "azapi_resource" and azapi_type.lower().startswith("microsoft.authorization/")
+    ):
+        print(r["address"])
+')" || die "cannot read the dev state"
+  if [[ -z "${found}" ]]; then
+    say "no role assignments or other access objects in the dev state"
+    return 0
+  fi
+  mapfile -t addrs <<<"${found}"
+  say "leaving ${#addrs[@]} role assignments/access objects to Azure (out of the state, not deleted):"
+  printf '  %s\n' "${addrs[@]}"
+  terraform state rm -lock-timeout=5m "${addrs[@]}" >/dev/null
+  say "they are out of the dev state; Terraform will not try to delete them"
+}
+
 case "${1:-}" in
   start) start_services "${2:-}" ;;
   unprotect) unprotect ;;
-  *) die "usage: dev-teardown.sh start <subscription-id> | unprotect" ;;
+  forget-access) forget_access ;;
+  *) die "usage: dev-teardown.sh start <subscription-id> | unprotect | forget-access" ;;
 esac
