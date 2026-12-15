@@ -11,6 +11,12 @@ on:
       runner:
         type: string
         required: true
+      # true only for a whole-environment dev destroy: the apply checkout gets
+      # the same dev-only guard changes as the checkout that made the plan
+      dev_teardown:
+        type: boolean
+        required: false
+        default: false
     # Callers pass these with `secrets: inherit`; all optional, see terraform-deploy.yml.
     secrets:
       AZURE_CLIENT_ID:
@@ -59,6 +65,9 @@ jobs:
         with:
           terraform_version: 1.17.2
           terraform_wrapper: false
+      - name: Dev teardown - same dev-only guard changes as the saved plan
+        if: steps.plan.outcome == 'success' && inputs.dev_teardown
+        run: bash scripts/ci/dev-teardown.sh unprotect
       - name: apply saved plan
         if: steps.plan.outcome == 'success'
         working-directory: ${{ env.WORKDIR }}
