@@ -14,11 +14,24 @@ Last reviewed Azure inventory (a snapshot, not an execution checklist):
 
 ## Operator gates
 
-1. **Freeze dev provisioning and promotion.** Before teardown, the operator and owners must identify and hold dev-targeted Terraform applies, pending runs, image publishing to dev ACR, promotion/GitOps reconciliation, bootstrap and resume paths, including external schedules. Check pending merges and in-flight work. Record how each path stays frozen after retirement without interrupting other environments. No freeze is enacted by this change.
+1. **Verify the dev freeze.** Merge the reviewed repository policy first. Check pending merges, queued/running jobs and the owner-controlled paths below. Keep evidence privately. A draft does not enforce the policy; merging it does not stop existing controllers or jobs.
 2. **Reconcile inventory and dependencies.** Refresh the two group inventories in the subscription pinned by [`dev.tfvars`](../infra/terraform/stacks/platform/envs/dev.tfvars). Privately record dev-only vs. shared ownership: Entra identities, federated credentials and role assignments; private DNS zone links and other networks consuming those zones; public DNS/certificate records; external integrations, monitoring and billing scopes. Review service-managed recovery windows and any holds. Do not infer ownership from a name or resource group. Keep shared or uncertain assets; obtain the owning team's decision before any cleanup.
 3. **Obtain a supported retirement route.** The responsible resource/platform owner must supply and explicitly authorize a supported route for the protected assets, with exact dev scope, dependency order, stop conditions and private approval reference. Keep all lifecycle guards in force. Until this exists, leave the environment in place. A retention decision, PR approval or merge does not authorize an infrastructure run.
 4. **Operator only.** Ermias reviews and merges PRs and alone performs the final authorized run and any cluster commands. Stop on a guard, scope mismatch, changed inventory, shared dependency or uncertain result; return to the owner. This record supplies no teardown command.
 5. **Close on evidence.** Run the group check below after operations settle. Independently confirm the shared backend remains intact and usable with its owner; group presence is not a storage or state check. Reconcile non-group assets, dev-only DNS/federation references and delayed cost or recovery records with their owners. Clean up only explicitly authorized dev-owned items. Record UTC time, group verdict, owner sign-offs and outstanding exceptions privately. Do not declare full retirement from three group reads alone.
+
+### Scope of the repository freeze
+
+| Path on the reviewed revision | Dev behavior |
+|---|---|
+| Terraform deploy dispatch / reusable apply | Refuses before login, backend bootstrap or saved-plan download. This includes manual `plan`, which normally ensures storage. Static checks and existing-backend PR plans stay enabled. Scheduled/manual drift skips dev init and leaves its existing issue alone; staging/prod drift is unchanged. |
+| `scripts/ops/tf.sh` | Refuses `apply` and `destroy` before init. `validate` remains offline with respect to Azure. `plan` and `output` require a readable existing state blob and the default workspace; dev plans do not acquire a state lock. Use an existing read-only identity for reads; keep outputs private. |
+| CI, images and promotion | Main and PR builds still test and scan, without a dev push. Manual dev publication, standard reusable dev/CI publishing, dev promotion and the GitOps bump helper refuse writes. Staging and production promotion still use their existing gates; staging needs its source digests to remain available. |
+| AKS and bootstrap helpers | `aks-ops.sh` permits `status`, `upgrades`, `api-access` and `stop`; `pause-resume.sh` permits `status` and `pause`. These existing shutdown paths do not resume services; their confirmations are unchanged. Dev cluster/identity bootstrap is refused, including the cluster bootstrap's repair and sync operations. Late dev notifications do not run post-deploy smoke or write deployment records. |
+
+**Owner cutover is separate.** A checked-in policy only governs callers using that revision and these entry points. Old branches/tags, reruns, queued jobs, pending GitOps PRs, external credentials, direct CLI/API calls, context-only tools (such as secret refresh and Argo SSO), and schedules can still act. An installed Argo CD controller can continue polling and self-healing; no live application or GitOps manifest is changed here. Before cutover, the owner must independently restrict permitted refs, review approvals and other automation, hold dev reconciliation and direct paths, and verify those holds without affecting staging, production or the shared backend. Keep the dev freeze after retirement; changing it requires another reviewed change. Do not disable deletion protections.
+
+Offline checks: `python3 -m unittest discover -s tests/ops -v` and `bats scripts/tests` with Bats installed.
 
 ## Read-only group check
 

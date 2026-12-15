@@ -1,10 +1,9 @@
 # Entry point for every PR, merge-queue run and push to main.
 #   PR / merge queue : lint + test + build (no push) + scan + platform validation
-#   push to main     : the above, then push signed images to dev ACR and promote to dev
+#   push to main     : the same checks, without publishing (dev retirement)
 # Only changed services are built (monorepo change detection).
 #
-# Simulation mode: until the repo variable ACR_DEV_LOGIN_SERVER is set, nothing
-# is pushed or promoted - every build, test, scan and validation still runs.
+# A configured registry is not an exception to the freeze.
 name: ci
 
 on:
@@ -67,6 +66,8 @@ jobs:
         run: pipx run yamllint -c .yamllint.yaml .
       - name: bash script tests (bats)
         run: npx --yes bats@1.11.1 scripts/tests
+      - name: Dev retirement policy tests (no cloud access)
+        run: python3 -m unittest discover -s tests/ops -v
 
   build:
     needs: changes
@@ -78,7 +79,7 @@ jobs:
     uses: ./.github/workflows/_build-service.yml
     with:
       service: ${{ matrix.service }}
-      push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ACR_DEV_LOGIN_SERVER != '' }}
+      push: false
     permissions:
       contents: read
       id-token: write          # OIDC -> Azure (ACR push) and Sigstore (keyless signing)
@@ -108,11 +109,8 @@ jobs:
 
   promote-dev:
     needs: [changes, lint, build, platform-validate]
-    if: >-
-      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.changes.result == 'success' && needs.lint.result == 'success' && needs.build.result == 'success' &&
-      (needs.platform-validate.result == 'success' || needs.platform-validate.result == 'skipped') &&
-      vars.ACR_DEV_LOGIN_SERVER != ''
+    # No automatic dev promotion, including a push to main with a configured registry.
+    if: ${{ false }}
     uses: ./.github/workflows/promote.yml
     with:
       target: dev

@@ -31,7 +31,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
-require_cmd az kubectl helm jq
 
 ENV_NAME="" RG="" CLUSTER="" SUBSCRIPTION=""
 ARGOCD_CHART_VERSION="${ARGOCD_CHART_VERSION:-10.20.0}"
@@ -49,6 +48,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ "${ENV_NAME}" =~ ^(dev|staging|prod)$ && -n "${RG}" && -n "${CLUSTER}" ]] || die "usage: --env dev|staging|prod --resource-group RG --cluster NAME"
+bash "${ROOT}/scripts/ops/require-writable-env.sh" "$ENV_NAME" "$RG" "$CLUSTER"
+require_cmd az kubectl helm jq
 
 if [[ -z "${SUBSCRIPTION}" ]]; then
   SUBSCRIPTION="$(sed -nE 's/^subscription_id[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \

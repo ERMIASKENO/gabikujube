@@ -102,6 +102,8 @@ jobs:
       - name: Check the request
         id: request
         run: |
+          # Even a manual plan can bootstrap state storage. PR plans use an existing backend.
+          bash scripts/ops/require-writable-env.sh "$ENV"
           fail() { echo "::error::$1"; exit 1; }
           [[ -n "${ARM_CLIENT_ID}" && -n "${ARM_TENANT_ID}" && -n "${ARM_SUBSCRIPTION_ID}" ]] ||
             fail "The Azure client id, tenant id or subscription id is not set (variables or secrets, see the header of this file)."

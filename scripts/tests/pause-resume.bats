@@ -256,27 +256,34 @@ refute_call() {
 
 @test "resume starts PostgreSQL first, the cluster second, then checks nodes, pods and gateway" {
   given Stopped Stopped
-  pr resume --env dev
+  pr resume --env staging
   [ "${status}" -eq 0 ]
-  (( $(line_of 'az postgres flexible-server start --resource-group rg-shopsphere-dev --name psql-shopsphere-dev') < $(line_of 'az aks start --resource-group rg-shopsphere-dev --name aks-shopsphere-dev') ))
-  (( $(line_of 'az aks start') < $(line_of 'az aks get-credentials --resource-group rg-shopsphere-dev --name aks-shopsphere-dev --overwrite-existing') ))
+  (( $(line_of 'az postgres flexible-server start --resource-group rg-shopsphere-staging --name psql-shopsphere-dev') < $(line_of 'az aks start --resource-group rg-shopsphere-staging --name aks-shopsphere-staging') ))
+  (( $(line_of 'az aks start') < $(line_of 'az aks get-credentials --resource-group rg-shopsphere-staging --name aks-shopsphere-staging --overwrite-existing') ))
   (( $(line_of 'az aks get-credentials') < $(line_of 'kubectl get nodes') ))
   (( $(line_of 'kubectl get nodes') < $(line_of 'kubectl get pods') ))
   [[ "${output}" == *"PostgreSQL psql-shopsphere-dev is running"* ]]
   [[ "${output}" == *"all nodes are ready"* ]]
   [[ "${output}" == *"all pods are ready"* ]]
   [[ "${output}" == *"gateway istio-ingress/shop-gateway on 20.1.2.3"* ]]
-  [[ "${output}" == *"resumed: PostgreSQL, cluster aks-shopsphere-dev"* ]]
+  [[ "${output}" == *"resumed: PostgreSQL, cluster aks-shopsphere-staging"* ]]
+}
+
+@test "dev resume is refused even when workload checks are skipped; no CLI is called" {
+  pr resume --env dev --skip-workload-check --yes
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"Dev retirement freeze"* ]]
+  [ ! -s "${STUB_LOG}" ]
 }
 
 @test "resume does not start the cluster when PostgreSQL does not come up" {
   given Stopped Stopped
-  STUB_PSQL_START=refused pr resume --env dev
+  STUB_PSQL_START=refused pr resume --env staging
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"did not start, so the cluster was not started"* ]]
   refute_call 'az aks start'
 
-  STUB_PSQL_START=ignored pr resume --env dev
+  STUB_PSQL_START=ignored pr resume --env staging
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"is not Ready after"* ]]
   refute_call 'az aks start'
@@ -284,7 +291,7 @@ refute_call() {
 
 @test "resume refuses while the cluster is still stopping" {
   given Stopped Stopped Stopping
-  pr resume --env dev
+  pr resume --env staging
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"is busy (Stopping)"* ]]
   refute_call 'az aks start'
@@ -292,7 +299,7 @@ refute_call() {
 
 @test "resume waits for pods that take their time" {
   given Stopped Stopped
-  STUB_PODS=slow pr resume --env dev
+  STUB_PODS=slow pr resume --env staging
   [ "${status}" -eq 0 ]
   [ "$(cat "${STUB_STATE}/count-pods")" -eq 3 ]
   [[ "${output}" == *"all pods are ready"* ]]
@@ -300,7 +307,7 @@ refute_call() {
 
 @test "resume fails and names the pods that did not come back" {
   given Stopped Stopped
-  STUB_PODS=stuck pr resume --env dev --timeout 30
+  STUB_PODS=stuck pr resume --env staging --timeout 30
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"not ready after 30 seconds:"* ]]
   [[ "${output}" == *"shop/order-7dd7db67fb-c8qnx: Pending, not ready"* ]]
@@ -312,12 +319,12 @@ refute_call() {
 
 @test "resume does not believe a ready that dates from before the start" {
   given Stopped Stopped
-  STUB_PODS=old pr resume --env dev --timeout 30
+  STUB_PODS=old pr resume --env staging --timeout 30
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"shop/order-7dd7db67fb-c8qnx: last reported ready at 2000-01-01T00:00:00Z, before this start"* ]]
 
   given Stopped Stopped
-  STUB_NODES=old pr resume --env dev --timeout 30
+  STUB_NODES=old pr resume --env staging --timeout 30
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"not every node is ready after 30 seconds"* ]]
 }
@@ -325,9 +332,9 @@ refute_call() {
 @test "resume on a running environment starts nothing and still checks it" {
   given Running Ready
   # nothing was started, so pods that have been ready for long are in order
-  STUB_PODS=old STUB_NODES=old pr resume --env dev
+  STUB_PODS=old STUB_NODES=old pr resume --env staging
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"cluster aks-shopsphere-dev is already running"* ]]
+  [[ "${output}" == *"cluster aks-shopsphere-staging is already running"* ]]
   refute_call 'az aks start'
   refute_call 'az postgres flexible-server start'
   grep -q '^kubectl get pods ' "${STUB_LOG}"
@@ -336,14 +343,14 @@ refute_call() {
 
 @test "resume mentions pods that ended with an error without failing on them" {
   given Stopped Stopped
-  STUB_PODS=ended pr resume --env dev
+  STUB_PODS=ended pr resume --env staging
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"1 pod(s) ended with an error"* ]]
 }
 
 @test "resume removes the dead copy of a replaced pod, and only while it is one" {
   given Stopped Stopped
-  STUB_PODS=leftover pr resume --env dev
+  STUB_PODS=leftover pr resume --env staging
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"removed shop/order-7dd7db67fb-q64ss"* ]]
   grep -qxF -- 'kubectl delete pods --namespace shop --field-selector metadata.name=order-7dd7db67fb-q64ss,status.phase=Failed --wait=false' "${STUB_LOG}"
@@ -357,7 +364,7 @@ refute_call() {
 
 @test "resume says so and goes on when a dead copy cannot be removed" {
   given Stopped Stopped
-  STUB_PODS=leftover STUB_DELETE=refused pr resume --env dev
+  STUB_PODS=leftover STUB_DELETE=refused pr resume --env staging
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"shop/order-7dd7db67fb-q64ss ended with an error, has been replaced and could not be removed"* ]]
   [[ "${output}" != *"removed shop/"* ]]
@@ -365,7 +372,7 @@ refute_call() {
 
   # the pod changed between the look and the delete: nothing is claimed
   given Stopped Stopped
-  STUB_PODS=leftover STUB_DELETE=gone pr resume --env dev
+  STUB_PODS=leftover STUB_DELETE=gone pr resume --env staging
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"shop/order-7dd7db67fb-q64ss was left alone"* ]]
   [[ "${output}" != *"removed shop/"* ]]
@@ -373,27 +380,27 @@ refute_call() {
 
 @test "resume deletes nothing when no pod ended with an error" {
   given Stopped Stopped
-  pr resume --env dev
+  pr resume --env staging
   [ "${status}" -eq 0 ]
   refute_call 'kubectl delete'
 }
 
 @test "resume fails when a gateway got no address, and skips gateways where there are none" {
   given Stopped Stopped
-  STUB_GATEWAY=none pr resume --env dev
+  STUB_GATEWAY=none pr resume --env staging
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"no address was given to: istio-ingress/shop-gateway"* ]]
 
   : > "${STUB_LOG}"
   given Stopped Stopped
-  STUB_GATEWAY=absent pr resume --env dev
+  STUB_GATEWAY=absent pr resume --env staging
   [ "${status}" -eq 0 ]
   refute_call 'kubectl get gateways'
 }
 
 @test "resume --skip-workload-check stops after the Azure side and says so" {
   given Stopped Stopped
-  pr resume --env dev --skip-workload-check
+  pr resume --env staging --skip-workload-check
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"nodes and pods were not checked"* ]]
   [[ "${output}" != *"resumed:"* ]]
