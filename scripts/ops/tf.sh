@@ -20,7 +20,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
-require_cmd terraform
 
 STACK="${ROOT}/infra/terraform/stacks/platform"
 ENV_NAME="${1:-}"
@@ -29,6 +28,12 @@ SELECTION="${3:-all}"
 
 usage="usage: tf.sh dev|staging|prod validate|plan|apply|destroy|output [components|output-name]"
 [[ "${ENV_NAME}" =~ ^(dev|staging|prod)$ ]] || die "${usage}"
+case "$ACTION" in
+  validate|output|plan) ;;
+  apply|destroy) bash "${ROOT}/scripts/ops/require-writable-env.sh" "$ENV_NAME" ;;
+  *) die "${usage}" ;;
+esac
+require_cmd terraform
 
 VAR_FILE="envs/${ENV_NAME}.tfvars"
 BACKEND="envs/${ENV_NAME}.backend.hcl"
@@ -49,7 +54,27 @@ tf() {
 
 init_backend() {
   log_info "terraform init (${BACKEND})"
+  if [[ $ENV_NAME == dev ]]; then
+    # Only open existing state. Do not initialize a missing state during retirement.
+    [[ ${TF_WORKSPACE:-default} == default ]] || die "dev reads require the reviewed default workspace"
+    export TF_WORKSPACE=default
+    local account container key exists
+    account="$(backend_field storage_account_name)"
+    container="$(backend_field container_name)"
+    key="$(backend_field key)"
+    [[ -n $account && -n $container && -n $key ]] || die "dev backend is incomplete"
+    exists="$(az storage blob exists --auth-mode login --account-name "$account" \
+      --container-name "$container" --name "$key" --query exists -o tsv --only-show-errors 2>/dev/null)" ||
+      die "dev state could not be verified; refusing init"
+    [[ $exists == true ]] || die "dev state is absent or unreadable; refusing init"
+    tf init -input=false -reconfigure -lockfile=readonly -backend-config="${BACKEND}" >/dev/null
+    return
+  fi
   tf init -input=false -reconfigure -backend-config="${BACKEND}" >/dev/null
+}
+
+backend_field() {
+  sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"([^\"]+)\"[[:space:]]*$/\1/p" "${STACK}/${BACKEND}"
 }
 
 case "${ACTION}" in
@@ -61,6 +86,9 @@ case "${ACTION}" in
   plan | apply | destroy)
     targets="$(bash "${ROOT}/scripts/ci/tf-targets.sh" "${SELECTION}")"
     args=("${ACTION}" "-var-file=${VAR_FILE}" "-lock-timeout=5m")
+    if [[ $ENV_NAME == dev ]]; then
+      args+=(-lock=false)
+    fi
     # one -target=... argument per word; nothing is added for "all"
     for target in ${targets}; do
       args+=("${target}")

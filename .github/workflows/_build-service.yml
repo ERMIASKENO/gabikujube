@@ -73,6 +73,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The default ci-publish identity and implicit registry both target dev.
+      - name: Reject a frozen dev publication
+        if: inputs.push && (inputs.environment == 'dev' || inputs.environment == 'ci-publish' || inputs.registry == '' || inputs.registry == vars.ACR_DEV_LOGIN_SERVER)
+        run: bash scripts/ops/require-writable-env.sh dev
+
       - if: contains(inputs.platforms, 'arm64')
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 

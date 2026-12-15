@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   verify:
+    # A late dev notification must not run a smoke test or record a deployment.
+    if: github.event.client_payload.env == 'staging' || github.event.client_payload.env == 'prod'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:

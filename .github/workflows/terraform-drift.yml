@@ -62,14 +62,20 @@ jobs:
       ENV: ${{ matrix.env }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Dev drift held during retirement
+        if: matrix.env == 'dev'
+        run: echo 'Dev drift is held because backend init can create missing state. No drift issue will be changed.'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.env != 'dev'
         with:
           persist-credentials: false
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: matrix.env != 'dev'
         with:
           terraform_version: 1.17.2
           terraform_wrapper: false
       - name: plan (detect drift)
+        if: matrix.env != 'dev'
         id: plan
         working-directory: infra/terraform/stacks/platform
         run: |
@@ -78,6 +84,7 @@ jobs:
           terraform plan -var-file="envs/${ENV}.tfvars" -detailed-exitcode -no-color -lock=false > drift.txt 2>&1
           echo "code=$?" >>"${GITHUB_OUTPUT}"
       - name: open / update / close drift issue
+        if: matrix.env != 'dev'
         env:
           CODE: ${{ steps.plan.outputs.code }}
         run: bash scripts/ci/drift-issue.sh infra/terraform/stacks/platform/drift.txt

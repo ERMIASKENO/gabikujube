@@ -56,7 +56,9 @@ jobs:
       - name: Require configured release on main
         env:
           DEV_REGISTRY: ${{ vars.ACR_DEV_LOGIN_SERVER }}
+          TARGET: ${{ inputs.target }}
         run: |
+          bash scripts/ops/require-writable-env.sh "$TARGET"
           [[ "$GITHUB_REF" == refs/heads/main && -n "$DEV_REGISTRY" ]] || {
             echo '::error::Promotion requires main and ACR_DEV_LOGIN_SERVER.'; exit 1;
           }

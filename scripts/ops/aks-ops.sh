@@ -35,7 +35,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
-require_cmd az
 
 COMMAND="${1:-}"
 if [[ $# -gt 0 ]]; then
@@ -65,6 +64,11 @@ fi
 [[ -n "${COMMAND}" && -n "${RG}" && -n "${CLUSTER}" ]] ||
   die "usage: aks-ops.sh status|credentials|upgrades|node-image-upgrade|stop|start|rotate-certs|api-access|allow-my-address --env dev|staging|prod"
 
+case "$COMMAND" in
+  status|upgrades|api-access|stop) ;;
+  *) bash "${ROOT}/scripts/ops/require-writable-env.sh" "$ENV_NAME" "$RG" "$CLUSTER" ;;
+esac
+require_cmd az
 if [[ -n "${SUBSCRIPTION}" ]]; then
   az account set --subscription "${SUBSCRIPTION}"
 fi

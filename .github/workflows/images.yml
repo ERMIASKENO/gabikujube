@@ -53,6 +53,7 @@ jobs:
         env:
           SERVICES: ${{ inputs.services }}
         run: |
+          bash scripts/ops/require-writable-env.sh dev
           fail() { echo "::error::$1"; exit 1; }
           [[ "$GITHUB_REF" == refs/heads/main ]] || fail "Release images must be built from main."
           services="$(python3 scripts/ci/release_integrity.py select)"

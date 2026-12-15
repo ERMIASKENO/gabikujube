@@ -47,7 +47,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
-require_cmd az
 
 USAGE="usage: pause-resume.sh status|pause|resume --env dev|staging|prod [--subscription ID] [--timeout SECONDS] [--skip-workload-check] [--yes]"
 
@@ -80,6 +79,10 @@ if [[ -n "${ENV_NAME}" ]]; then
 fi
 [[ "${COMMAND}" =~ ^(status|pause|resume)$ && -n "${RG}" && -n "${CLUSTER}" ]] || die "${USAGE}"
 [[ "${TIMEOUT}" =~ ^[0-9]+$ ]] || die "--timeout takes a number of seconds"
+if [[ $COMMAND == resume ]]; then
+  bash "${ROOT}/scripts/ops/require-writable-env.sh" "$ENV_NAME" "$RG" "$CLUSTER"
+fi
+require_cmd az
 
 # Passed to every az call instead of "az account set": the default subscription
 # of the shell stays what it was.

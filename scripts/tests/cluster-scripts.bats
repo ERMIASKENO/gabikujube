@@ -99,8 +99,15 @@ EOF
 }
 
 bootstrap() {
-  run bash "${ROOT}/scripts/bootstrap/bootstrap-cluster.sh" --env dev \
-    --resource-group rg-shopsphere-dev --cluster aks-shopsphere-dev
+  # Exercise a supported target with synthetic desired state, not live release pins.
+  local fixture="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "$fixture/scripts" "$fixture/gitops/envs/staging/apps"
+  cp -R "$ROOT/scripts/bootstrap" "$ROOT/scripts/lib" "$ROOT/scripts/ops" "$fixture/scripts/"
+  ln -s "$ROOT/gitops/cluster-config" "$fixture/gitops/cluster-config"
+  ln -s "$ROOT/gitops/bootstrap" "$fixture/gitops/bootstrap"
+  printf 'image:\n  digest: "sha256:%064d"\n' 1 > "$fixture/gitops/envs/staging/apps/fixture.yaml"
+  run bash "$fixture/scripts/bootstrap/bootstrap-cluster.sh" --env staging --subscription fixture \
+    --resource-group rg-fixture-staging --cluster aks-fixture-staging
   echo "${output}"
   echo "--- calls"
   cat "${STUB_LOG}"
@@ -122,7 +129,7 @@ refute_call() {
   [[ "${output}" != *"jq: error"* ]]
   refute_call 'patch '
   refute_call 'delete '
-  grep -q -F "apply -f ${ROOT}/gitops/bootstrap/root-dev.yaml" "${STUB_LOG}"
+  grep -q -F "apply -f ${BATS_TEST_TMPDIR}/repo/gitops/bootstrap/root-staging.yaml" "${STUB_LOG}"
   [[ "${output}" == *"applications healthy: 2/2"* ]]
   [[ "${output}" == *"the shop answers on https://20.1.2.3/"* ]]
 }
@@ -153,7 +160,7 @@ refute_call() {
   [ "${status}" -eq 0 ]
   [ "$(cat "${STUB_STATE}/patch-root.json")" = '{"metadata":{"finalizers":null}}' ]
   (( $(line_of 'patch applications.argoproj.io root') < $(line_of 'delete applications.argoproj.io root -n argocd') ))
-  (( $(line_of 'delete applications.argoproj.io root -n argocd') < $(line_of "apply -f ${ROOT}/gitops/bootstrap/root-dev.yaml") ))
+  (( $(line_of 'delete applications.argoproj.io root -n argocd') < $(line_of "apply -f ${BATS_TEST_TMPDIR}/repo/gitops/bootstrap/root-staging.yaml") ))
 }
 
 @test "bootstrap starts failed syncs again with the application's own options" {
@@ -175,7 +182,7 @@ refute_call() {
   [[ "${output}" == *"      Gateway/shop-gateway: Synced/Progressing waiting for address
       Certificate/c: OutOfSync/Degraded
       Namespace/shop: OutOfSync/-"* ]]
-  [[ "${output}" == *"cluster aks-shopsphere-dev is fully reconciled from Git"* ]]
+  [[ "${output}" == *"cluster aks-fixture-staging is fully reconciled from Git"* ]]
 }
 
 @test "bootstrap shows the diagnosis and stops when the time is up" {
@@ -269,11 +276,11 @@ current log of shop job-bad m"* ]]
   [[ "${output}" != *"jq: error"* ]]
   grep -q -x 'annotate externalsecrets.external-secrets.io cart-secrets -n shop force-sync=[0-9]* --overwrite' "${STUB_LOG}"
   grep -q -x 'annotate externalsecrets.external-secrets.io user-secrets -n shop force-sync=[0-9]* --overwrite' "${STUB_LOG}"
-  (( $(line_of 'annotate externalsecrets.external-secrets.io') < $(line_of "apply -f ${ROOT}/gitops/bootstrap/root-dev.yaml") ))
-  (( $(line_of "apply -f ${ROOT}/gitops/bootstrap/root-dev.yaml") < $(line_of 'annotate applications.argoproj.io --all -n argocd argocd.argoproj.io/refresh=normal --overwrite') ))
+  (( $(line_of 'annotate externalsecrets.external-secrets.io') < $(line_of "apply -f ${BATS_TEST_TMPDIR}/repo/gitops/bootstrap/root-staging.yaml") ))
+  (( $(line_of "apply -f ${BATS_TEST_TMPDIR}/repo/gitops/bootstrap/root-staging.yaml") < $(line_of 'annotate applications.argoproj.io --all -n argocd argocd.argoproj.io/refresh=normal --overwrite') ))
   # a secret that is not in order is reported and does not stop the hand-over
   [[ "${output}" == *"shop/cart-secrets is not ready: SecretSyncedError Secret does not exist"* ]]
-  [[ "${output}" == *"cluster aks-shopsphere-dev is fully reconciled from Git"* ]]
+  [[ "${output}" == *"cluster aks-fixture-staging is fully reconciled from Git"* ]]
 }
 
 @test "bootstrap gives a sync that gave up one more go when the rollout stands still" {
@@ -283,7 +290,7 @@ current log of shop job-bad m"* ]]
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"nothing has moved for 0 minutes"* ]]
   [ "$(grep -c '^patch applications.argoproj.io kps ' "${STUB_LOG}")" -eq 2 ]
-  [[ "${output}" == *"cluster aks-shopsphere-dev is fully reconciled from Git"* ]]
+  [[ "${output}" == *"cluster aks-fixture-staging is fully reconciled from Git"* ]]
 }
 
 refresh() {

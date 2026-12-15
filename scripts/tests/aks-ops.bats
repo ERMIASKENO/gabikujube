@@ -32,7 +32,7 @@ EOF
 }
 
 ops() {
-  run bash "${ROOT}/scripts/ops/aks-ops.sh" "$@" --env dev
+  run bash "${ROOT}/scripts/ops/aks-ops.sh" "$@" --env staging
 }
 
 # refute_call <start of a recorded call>: fails the test when such a call was made
@@ -74,7 +74,7 @@ refute_call() {
 @test "allow-my-address adds the address to the list in force" {
   STUB_RANGES="203.0.113.7/32,192.0.2.10/32" STUB_ADDRESS=198.51.100.7 ops allow-my-address
   [ "${status}" -eq 0 ]
-  grep -q -- '^az aks update --resource-group rg-shopsphere-dev --name aks-shopsphere-dev --api-server-authorized-ip-ranges 203.0.113.7/32,192.0.2.10/32,198.51.100.7/32 ' "${STUB_LOG}"
+  grep -q -- '^az aks update --resource-group rg-shopsphere-staging --name aks-shopsphere-staging --api-server-authorized-ip-ranges 203.0.113.7/32,192.0.2.10/32,198.51.100.7/32 ' "${STUB_LOG}"
   [[ "${output}" == *"in force within two minutes"* ]]
 }
 

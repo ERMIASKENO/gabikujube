@@ -8,6 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
+bash "${ROOT}/scripts/ops/require-writable-env.sh" "${TARGET:-}"
 require_env TARGET ITEMS GH_TOKEN
 require_cmd jq yq git gh
 

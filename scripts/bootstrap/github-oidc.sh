@@ -33,7 +33,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=../lib/common.sh
 source "${ROOT}/scripts/lib/common.sh"
-require_cmd az jq
 
 REPO="" ENV_NAME="" SUBSCRIPTION="" LOCATION="westeurope" CONFIGURE_GITHUB=false
 RG="rg-shopsphere-identity"
@@ -54,6 +53,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ -n "${REPO}" && -n "${ENV_NAME}" && -n "${SUBSCRIPTION}" ]] || die "--repo, --env and --subscription are required"
+bash "${ROOT}/scripts/ops/require-writable-env.sh" "$ENV_NAME"
+require_cmd az jq
 STATE_SUBSCRIPTION="${STATE_SUBSCRIPTION:-${SUBSCRIPTION}}"
 if [[ "${CONFIGURE_GITHUB}" == "true" ]]; then
   require_cmd gh
