@@ -27,8 +27,14 @@ Follow it with `gh run watch --repo ERMIASKENO/gabikujube` (pick the run named
    anything Azure added to it (`scripts/ci/dev-teardown.sh`). The committed
    guards do not change: staging and prod keep them, and a dev destroy of
    single components is guarded as before;
-3. plans the removal of everything in the dev state and applies that saved
-   plan: `rg-shopsphere-dev`, and through the cluster `rg-shopsphere-dev-nodes`.
+3. takes the role assignments out of the dev state without deleting them
+   (`dev-teardown.sh forget-access`). The pipeline identity is a Contributor,
+   which may not remove role assignments: a destroy that includes them stops
+   with `AuthorizationFailed`. They all sit on resources inside the dev
+   resource group;
+4. plans the removal of everything else in the dev state and applies that
+   saved plan: `rg-shopsphere-dev`, and through the cluster
+   `rg-shopsphere-dev-nodes`.
 
 Never touched: `rg-shopsphere-tfstate`, its storage account and the state blob
 `tfstate/platform/dev.tfstate`. The rebuild uses them.
@@ -61,19 +67,53 @@ What remains afterwards:
 
 ## Rebuild
 
-```
-gh workflow run terraform-deploy.yml --repo ERMIASKENO/gabikujube -f environment=dev -f action=apply -f components=all
-```
+A rebuild creates role assignments (registry pull, Key Vault and Service Bus
+access, network). The pipeline identity may not do that, so the rebuild runs
+from Azure Cloud Shell with the account that built dev
+(`admkenoe01@testheiway.onmicrosoft.com`: Contributor and User Access
+Administrator on the subscription). In Cloud Shell (PowerShell):
+
+1. Remove role assignments that still point into the old dev groups, if Azure
+   kept any. This lists them:
+
+   ```
+   az role assignment list --all --query "[?contains(scope,'/resourceGroups/rg-shopsphere-dev') || contains(scope,'/resourcegroups/rg-shopsphere-dev')].id" -o tsv
+   ```
+
+   Only if it printed lines, delete them:
+
+   ```
+   az role assignment delete --ids (az role assignment list --all --query "[?contains(scope,'/resourceGroups/rg-shopsphere-dev') || contains(scope,'/resourcegroups/rg-shopsphere-dev')].id" -o tsv)
+   ```
+
+   Otherwise the recovered Key Vault can refuse its new assignments with
+   `RoleAssignmentExists`.
+
+2. Build dev in a fresh checkout:
+
+   ```
+   git clone https://github.com/ERMIASKENO/gabikujube.git ~/gabikujube-rebuild
+   cd ~/gabikujube-rebuild
+   bash scripts/ops/tf.sh dev apply all
+   ```
+
+   Terraform shows the plan and asks for `yes`. Keep the Cloud Shell tab in
+   front while it runs (Cloud Shell closes idle sessions after 20 minutes). If
+   the session closes, run the last line again; if Terraform then reports the
+   state as locked, run
+   `terraform -chdir=infra/terraform/stacks/platform force-unlock <lock ID>`
+   with the ID it printed, then the last line again.
 
 - The provider recovers the soft-deleted Key Vault of the same name
-  (`recover_soft_deleted_key_vaults = true`). Recovery does not bring back its
-  role assignments; Terraform creates them again and writes fresh secrets.
+  (`recover_soft_deleted_key_vaults = true`) and writes fresh secrets.
 - PostgreSQL, Redis, Service Bus, the registry and the cluster are new. The
   databases are empty and get a new password.
 - Then publish the app images to the new registry, bootstrap GitOps and
   smoke-test the shop as described in `docs/RUNBOOK.md`. From Cloud Shell,
   `scripts/ops/aks-ops.sh allow-my-address` admits your address to the cluster
   API first.
+- Later changes that create no role assignments deploy through the
+  `terraform-deploy` workflow as before.
 
 The first rebuild after a teardown has not been run yet. If it stops, the error
 names the resource; fix that and run it again.

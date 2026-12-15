@@ -16,9 +16,11 @@
 # removes the whole dev environment in one run. It first starts a stopped
 # PostgreSQL server and cluster (Azure will not delete their databases and
 # node pools while stopped), then lifts the dev data and Key Vault
-# prevent_destroy guards in this run's checkout only (scripts/ci/dev-teardown.sh).
-# The committed guards stay, so staging and prod keep them, and the state
-# storage is never touched. Rebuild with action=apply, components=all.
+# prevent_destroy guards in this run's checkout only (scripts/ci/dev-teardown.sh)
+# and leaves the role assignments, which this pipeline identity may not delete,
+# out of the destroy. The committed guards stay, so staging and prod keep them,
+# and the state storage is never touched. A rebuild creates role assignments,
+# so it runs from Cloud Shell with an account that may assign roles.
 # See docs/DEV-TEARDOWN-REBUILD.md.
 #
 # What an environment may contain at all is decided in
@@ -158,6 +160,12 @@ jobs:
       - name: init
         working-directory: ${{ env.WORKDIR }}
         run: terraform init -backend-config="envs/${ENV}.backend.hcl"
+      # The pipeline identity is a Contributor and may not delete role
+      # assignments; they go with the dev resources they sit on.
+      - name: Dev teardown - leave the role assignments out of the destroy
+        if: inputs.environment == 'dev' && inputs.action == 'destroy' && inputs.components == 'all'
+        working-directory: ${{ env.WORKDIR }}
+        run: bash "${GITHUB_WORKSPACE}/scripts/ci/dev-teardown.sh" forget-access
       - name: plan
         id: plan
         working-directory: ${{ env.WORKDIR }}
