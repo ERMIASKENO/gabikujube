@@ -12,6 +12,15 @@
 #                 Names and Terraform addresses: scripts/ci/tf-targets.sh --list
 #   confirm       destroy only: type the environment name
 #
+# Dev teardown: environment=dev, action=destroy, components=all, confirm=dev
+# removes the whole dev environment in one run. It first starts a stopped
+# PostgreSQL server and cluster (Azure will not delete their databases and
+# node pools while stopped), then lifts the dev data and Key Vault
+# prevent_destroy guards in this run's checkout only (scripts/ci/dev-teardown.sh).
+# The committed guards stay, so staging and prod keep them, and the state
+# storage is never touched. Rebuild with action=apply, components=all.
+# See docs/DEV-TEARDOWN-REBUILD.md.
+#
 # What an environment may contain at all is decided in
 # infra/terraform/stacks/platform/envs/<env>.tfvars (components = {...});
 # this workflow decides how much of it one run touches.
@@ -79,7 +88,7 @@ env:
 jobs:
   plan:
     runs-on: ${{ fromJSON(vars.TF_RUNNERS || '{}')[inputs.environment] || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 60                    # a dev teardown first starts a stopped cluster
     environment: ${{ inputs.environment }}${{ vars.TF_PLAN_ENVIRONMENT_SUFFIX }}
     permissions:
       contents: read
@@ -138,6 +147,11 @@ jobs:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
+      - name: Dev teardown - start stopped services, lift the dev-only guards in this checkout
+        if: inputs.environment == 'dev' && inputs.action == 'destroy' && inputs.components == 'all'
+        run: |
+          bash scripts/ci/dev-teardown.sh start "${ARM_SUBSCRIPTION_ID}"
+          bash scripts/ci/dev-teardown.sh unprotect
       - name: State storage (created on the first non-production run, checked afterwards)
         if: inputs.environment != 'prod'
         run: bash scripts/ci/ensure-state-backend.sh "${WORKDIR}/envs/${ENV}.backend.hcl"
@@ -191,6 +205,7 @@ jobs:
     with:
       env: ${{ inputs.environment }}
       runner: ${{ fromJSON(vars.TF_RUNNERS || '{}')[inputs.environment] || 'ubuntu-24.04' }}
+      dev_teardown: ${{ inputs.environment == 'dev' && inputs.action == 'destroy' && inputs.components == 'all' }}
     secrets: inherit
     permissions:
       contents: read
