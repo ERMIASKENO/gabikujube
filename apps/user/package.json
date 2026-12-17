@@ -10,8 +10,8 @@
   },
   "dependencies": {
     "express": "^5.1.0",
-    "express-rate-limit": "^8.7.5",
-    "jose": "^6.2.19",
+    "express-rate-limit": "^8.7.6",
+    "jose": "^6.3.1",
     "pg": "^8.23.1",
     "prom-client": "^15.1.3"
   }
