@@ -121,7 +121,7 @@ jobs:
           exit-code: "0"
       - if: always() && hashFiles('trivy-iac.sarif') != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-iac.sarif
           category: trivy-iac
@@ -163,7 +163,7 @@ jobs:
         env:
           PRIVATE_RUNNER: ${{ fromJSON(vars.TF_RUNNERS || '{}').prod }}
         run: python3 infra/terraform/tools/production_preflight.py --runner "$PRIVATE_RUNNER"
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
